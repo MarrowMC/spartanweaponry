@@ -27,7 +27,7 @@ This repository is an **unofficial Marrow port** of **Spartan Weaponry**. It is 
 - **Imported (Apache-2.0, migrated to Minecraft `26.4.1` where required):**
   - `assets/spartanweaponry/textures/{item,item/coating,entity/projectiles,mob_effect,model,particle,slots}/*.png`
   - `assets/spartanweaponry/textures/gui/crosshairs.png`
-  - `assets/spartanweaponry/icon.png` (from upstream `src/main/resources/logo.png`)
+  - `assets/spartanweaponry/icon.png` (128x128 RGBA square icon composited via nearest-neighbor scaling from upstream Apache-2.0 `textures/item/diamond_greatsword.png` and horizontally flipped `textures/item/diamond_halberd.png` on a dark-slate beveled tile, replacing the non-square 512x150 `logo.png` banner for Mod Menu compatibility)
   - `assets/spartanweaponry/models/item/**` (Forge `loader` and `overrides` stripped; `*_oiled` 2-layer models and `assets/spartanweaponry/items/*.json` generated; `pike` third-person scale clamped from `4.5` to `4.0`)
   - `assets/spartanweaponry/sounds.json`, `assets/spartanweaponry/particles/*.json`
   - `assets/spartanweaponry/lang/{en_us,es_es,es_mx,fr_fr,pt_br,ru_ru,zh_cn}.json` (with `26.4.1` additions and punctuation normalization)

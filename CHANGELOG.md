@@ -2,6 +2,23 @@
 
 All notable changes to this unofficial Marrow port of Spartan Weaponry are recorded here.
 
+## 2026-12-26 v0.0.2
+
+### Highlights
+
+- Replaced the non-square `512x150` `assets/spartanweaponry/icon.png` banner with a crisp `128x128` RGBA square icon so Mod Menu displays Spartan Weaponry's emblem instead of `?`.
+- Re-verified against Marrow `v0.3.10` (`snap-ea87bda8`, `SDK_SCHEMA_HASH = 0xAB1CF759741AB108`) on Minecraft `26.4.1`, including `marrow fuzz` and a live 2-mod Mod Menu co-load.
+
+### Assets & Mod Menu
+
+#### Bug fixes
+
+- Replaced `assets/spartanweaponry/icon.png` (`512x150` banner) with a `128x128` RGBA square icon showing a crossed Diamond Greatsword and Diamond Halberd (nearest-neighbor upscaled from the upstream `Apache-2.0` item sprites on a beveled dark-slate tile), and documented the derivation in `THIRD_PARTY_NOTICES.md`.
+
+### Known Notes
+
+- Optional modded-metal `minecraft:crafting_shaped` recipes (including the 24 `constantan_*` recipes) remain in the pack so they enable automatically whenever another mod populates `#c:ingots/<metal>`. When a metal tag is empty, vanilla logs `can't be placed due to empty ingredients` warnings because Marrow does not yet support a `tag_not_empty` load condition on vanilla shaped recipes (tracked in `MarrowMC/marrow#945`).
+
 ## 2026-12-26 v0.0.1
 
 ### Highlights

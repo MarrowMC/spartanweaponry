@@ -6,7 +6,7 @@ An unofficial, clean-room [Marrow](https://marrowmc.com) port of [ObliviousSpart
 
 > **Disclaimer:** This is an unofficial port. It is not made by, endorsed by, or affiliated with ObliviousSpartan or upstream contributors.
 >
-> **Status: `v0.0.1` (`60/60` parity rows done).** Requires Marrow `v0.3.10+` (post-`v0.3.9` `22ea7d81+`, `SDK_SCHEMA_HASH = 0xCFFF218DBBE7C501`). See [`PARITY.md`](PARITY.md) for the full 60-row matrix and 6 excluded Forge-only compat integrations.
+> **Status: `v0.0.2` (`60/60` parity rows done).** Requires Marrow `v0.3.10+` (`ea87bda8+`, `SDK_SCHEMA_HASH = 0xAB1CF759741AB108`). See [`PARITY.md`](PARITY.md) for the full 60-row matrix and 6 excluded Forge-only compat integrations.
 
 ## Features
 
