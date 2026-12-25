@@ -2,7 +2,8 @@
 
 - **Port:** `spartanweaponry` (`https://github.com/MarrowMC/spartanweaponry`)
 - **Upstream:** `ObliviousSpartan/SpartanWeaponry` `3.2.1` (branch `1.20.1`, commit `e45342c53cd2c6fb185d149019fd326e4c1ac696`, 2025-08-03, `Apache-2.0`, `LICENSE` blob `261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64`)
-- **Target:** Standalone Marrow `0.3.9` (`snap-22ea7d81`, `SDK_SCHEMA_HASH = 0xCFFF218DBBE7C501`; Pillar M `#713`, `#734`, `#758`, `#798` + Pillar T `#841` + `#744`, `#753`, `#779`, `#804`), Blood `0.0.22`, unmodified vanilla Minecraft `26.4.1`
+- **Target:** Standalone Marrow (`sdk: "^0.3.9"`), Blood `0.0.23`, unmodified vanilla Minecraft `26.4.1`
+- **Verified snapshot:** `snap-22ea7d81` (`marrow 0.3.9`, `SDK_SCHEMA_HASH = 0xCFFF218DBBE7C501`; Pillar M `#713`, `#734`, `#758`, `#798` + Pillar T `#841` + `#744`, `#753`, `#779`, `#804`)
 - **Status:** `SHIPPED` (`v0.0.1` pre-release; staged for Marrow `v0.3.10` registry)
 - **Summary:** `60` tracked rows: `60` `done`, `0` `blocked` (plus `6` explicitly excluded Forge-only compat integrations).
 
