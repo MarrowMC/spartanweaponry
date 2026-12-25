@@ -1166,7 +1166,6 @@ pub fn on_item_tooltip() needs { marrow.Core, marrow.Ui, marrow.WorldRead, marro
 
 /// Block interaction hook:
 /// 1. Stick (`#c:rods/wooden`) + RMB on grass/tall_grass/seagrass/tall_seagrass/fern/large_fern -> `simple_handle`.
-/// 2. Mob head + RMB on a horizontal face (`2..=5`) -> places matching `*_wall_head[facing=<face>]`.
 pub fn on_block_interact() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
     let ev: marrow.EventContext = marrow.Core.event_context()
     if ev.player_id == 0u32 || ev.item_hash == 0u64 { return }
@@ -1228,43 +1227,6 @@ pub fn on_block_interact() needs { marrow.Core, marrow.WorldRead, marrow.WorldWr
         }
         release_state(move lease)
         return
-    }
-
-    // 2. Mob head placed against a horizontal wall face (2=north, 3=south, 4=west, 5=east).
-    if ev.face >= 2u8 && ev.face <= 5u8 {
-        if catalog_lookup(sl[0u64].cat, ev.item_hash) is .Some(.Head { idx }) {
-            if head_uses_mskl(idx) {
-                release_state(move lease)
-                return
-            }
-            let hs: HeadSpec = head_spec(idx)
-            let (dx, dz, fname): (i32, i32, str) = match ev.face {
-                2u8 => (0i32, -1i32, "north"),
-                3u8 => (0i32, 1i32, "south"),
-                4u8 => (-1i32, 0i32, "west"),
-                _ => (1i32, 0i32, "east"),
-            }
-            let tx: i32 = ev.x + dx
-            let tz: i32 = ev.z + dz
-            let cur: u32 = marrow.WorldRead.get_block(ev.dim, tx, ev.y, tz)
-            let air_id: u32 = marrow.WorldRead.block_state_id("minecraft:air") ?? 0u32
-            if cur == air_id && marrow.WorldRead.player_may_interact(pid, ev.dim, tx, ev.y, tz) {
-                let sname: str = "spartanweaponry:${hs.wall_path}[facing=$fname]"
-                if marrow.WorldRead.block_state_id(sname) is .Some(wid) {
-                    let hslot: u16 = hand_slot(pid, ev.hand)
-                    let held: marrow.StackHandle = marrow.WorldRead.player_slot_get(pid, hslot)
-                    if !marrow.stack_handle_is_empty(held) && held.key.bits == ev.item_hash {
-                        marrow.WorldWrite.set_block(ev.dim, tx, ev.y, tz, wid)
-                        if !creative {
-                            let nc: u32 = if held.amount <= 1i64 { 0u32 } else { (held.amount - 1i64).to_u32() }
-                            let _ = marrow.WorldWrite.set_player_slot(pid, hslot, make_handle(held.key.bits, nc, stack_meta(held)))
-                        }
-                        let _ = marrow.WorldWrite.player_swing(pid, ev.hand)
-                        marrow.Core.cancel_event()
-                    }
-                }
-            }
-        }
     }
 
     release_state(move lease)
@@ -1917,10 +1879,24 @@ pub fn on_item_action() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite
             sl[0u64].tracks[ti].blocking_melee = (traits & TRAIT_BLOCK_MELEE) != 0u64 && !sneaking
             if arch == ARCH_HEAVY_CROSSBOW {
                 let xm: CrossbowMeta = parse_crossbow_meta(read_custom_data_snbt(ev.item_hash, ev.meta_id))
-                if !xm.charged {
+                if xm.charged {
+                    // Suppress vanilla `CrossbowItem.onUseTick` loading sounds while aiming a charged crossbow.
+                    marrow.Core.cancel_event()
+                } else {
                     let qc: u32 = item_ench_level(ev.item_hash, ev.meta_id, sl[0u64].cat.h_ench_quick_charge)
                     let full: i32 = compute_crossbow_load_ticks(traits, qc)
-                    // `MarrowCrossbowItem.super.onUseTick` plays vanilla charging sounds natively.
+                    if full > 25i32 && used < full {
+                        // Prevent vanilla's 25-tick auto-load on slower `Heavy`-trait crossbows; play scaled sounds.
+                        let pos: marrow.Vec3d = marrow.WorldRead.player_pos(pid)
+                        if used * 5i32 >= full && sl[0u64].tracks[ti].xbow_sound_stage == 0u8 {
+                            marrow.WorldWrite.play_sound(sl[0u64].cat.h_snd_xbow_start, 0u64, ev.dim, pos, 0.5f32, 1.0f32, 0u16)
+                            sl[0u64].tracks[ti].xbow_sound_stage = 1u8
+                        } else if used * 2i32 >= full && sl[0u64].tracks[ti].xbow_sound_stage == 1u8 {
+                            marrow.WorldWrite.play_sound(sl[0u64].cat.h_snd_xbow_mid, 0u64, ev.dim, pos, 0.5f32, 1.0f32, 0u16)
+                            sl[0u64].tracks[ti].xbow_sound_stage = 2u8
+                        }
+                        marrow.Core.cancel_event()
+                    }
                     let ut: u16 = if used > 60000i32 { 60000u16 } else { used.to_u16() }
                     send_use_state(sl[0u64], pid, ev.item_hash, ut, full.to_u16(), ev.hand == 1u8)
                 }

@@ -1,21 +1,6 @@
 {
   "sources": [
     {
-      "type": "minecraft:single",
-      "resource": "minecraft:entity/spider/spider",
-      "sprite": "spartanweaponry:block/skull_spider"
-    },
-    {
-      "type": "minecraft:single",
-      "resource": "minecraft:entity/spider/cave_spider",
-      "sprite": "spartanweaponry:block/skull_cave_spider"
-    },
-    {
-      "type": "minecraft:single",
-      "resource": "minecraft:entity/spider/spider_eyes",
-      "sprite": "spartanweaponry:block/skull_spider_eyes"
-    },
-    {
       "type": "minecraft:directory",
       "source": "slots",
       "prefix": "slots/"

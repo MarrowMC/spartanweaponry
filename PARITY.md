@@ -2,9 +2,9 @@
 
 - **Port:** `spartanweaponry` (`https://github.com/MarrowMC/spartanweaponry`)
 - **Upstream:** `ObliviousSpartan/SpartanWeaponry` `3.2.1` (branch `1.20.1`, commit `e45342c53cd2c6fb185d149019fd326e4c1ac696`, 2025-08-03, `Apache-2.0`, `LICENSE` blob `261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64`)
-- **Target:** Standalone Marrow `0.3.8` (`snap-40b25370`, `SDK_SCHEMA_HASH = 0x4300B5E946B6B30F`; Pillar M `#713`, `#734`, `#758`, `#798` + `#744`, `#753`, `#779`, `#804`), Blood `0.0.22`, unmodified vanilla Minecraft `26.4.1`
-- **Status:** `BLOCKED_ON_CORE` (untagged; `v0.0.1` is held until the 3 small zero-ABI follow-up core fixes `GAP-SW-F1`..`GAP-SW-F3` land)
-- **Summary:** `60` tracked rows: `57` `done`, `3` `blocked` across `GAP-SW-F1`..`GAP-SW-F3` (plus `6` explicitly excluded Forge-only compat integrations).
+- **Target:** Standalone Marrow `0.3.9` (`snap-22ea7d81`, `SDK_SCHEMA_HASH = 0xCFFF218DBBE7C501`; Pillar M `#713`, `#734`, `#758`, `#798` + Pillar T `#841` + `#744`, `#753`, `#779`, `#804`), Blood `0.0.22`, unmodified vanilla Minecraft `26.4.1`
+- **Status:** `SHIPPED` (`v0.0.1` pre-release; staged for Marrow `v0.3.10` registry)
+- **Summary:** `60` tracked rows: `60` `done`, `0` `blocked` (plus `6` explicitly excluded Forge-only compat integrations).
 
 ## 1. Content Registration & Items (486 / 486 registered in `MCNT`)
 
@@ -22,7 +22,7 @@
 | 10 | `dynamite` | 1 | `done` | Bound to bouncing fused `ENT_BASE_FUSED_THROWN` entity with `WorldWrite.explode`. |
 | 11 | `weapon_oil` (18 built-in oils + 16 vanilla harmful potion oils) | 1 | `done` | Tinted bottle item, `sw_*` `custom_data`, dynamic tooltip & name, and creative-tab variants. |
 | 12 | Mob head items (10) & floor/wall blocks (20) | 10 / 20 | `done` | Blaze, enderman, spider, cave spider, zombified piglin, husk, stray, drowned, illager, witch. Zero Mojang PNGs bundled. |
-| 13 | 16-way `SkullBlock` / `WallSkullBlock` / `StandingAndWallBlockItem` + `SkullBlockRenderer` | 20 | `blocked:GAP-SW-F1` | 16/20 blocks (8/10 heads: blaze, enderman with emissive glowing eyes, zombified piglin, husk, stray, drowned, illager, witch with tilted 4-part hat) are live on `BLOCK_BASE_SKULL`/`WALL_SKULL` (`MSKL`) with 16-way `ROTATION`, `NOTE_BLOCK_SOUND` (`custom_head` verified), and `HEAD` wear in `F5`. Remaining 4/20 (`spider_head`, `cave_spider_head`, and wall variants) stay on 4-way 3D cuboid models until `MSKL` adds `SKULL_PRESET_SPIDER = 6` (`texOffs(32, 4)` on `64x32`). |
+| 13 | 16-way `SkullBlock` / `WallSkullBlock` / `StandingAndWallBlockItem` + `SkullBlockRenderer` | 20 | `done` | All 20/20 blocks (10/10 heads, including `spider_head` and `cave_spider_head` on `SKULL_PRESET_SPIDER = 6` at `texOffs(32, 4)` with emissive glowing `spider_eyes.png`, `enderman_head` with emissive `enderman_eyes.png`, and `witch_head` with tilted 4-part hat) run on `BLOCK_BASE_SKULL`/`WALL_SKULL` (`MSKL`) with 16-way `ROTATION`, `StandingAndWallBlockItem`, `NOTE_BLOCK_SOUND` (`NOTE_BLOCK_CUSTOM_HEAD_OK` + `SPIDER_NOTE_BLOCK_OK`), and `HEAD` wear in `F5`. |
 | 14 | Creative mode tabs (Vanilla Materials, Modded Materials, Arrows & Bolts) | 3 | `done` | All 3 tabs verified live on creative page `2 / 2`, including oil and tipped-ammo variants. |
 | 15 | `ender_disruption` mob effect registration | 1 | `done` | Registered in `MCNT` with `EFF_FLAG_PREVENT_TELEPORT` and custom HUD icon. |
 | 16 | Custom particles (`damage_boosted`, `damage_reduced`, `oil_damage_boosted`) | 3 | `done` | Registered in `MCNT` with migrated particle JSONs and sprites; verified live on oiled melee hit. |
@@ -41,7 +41,7 @@
 | 24 | `ArrowItem` & `ProjectileWeaponItem` (`BowItem`/`CrossbowItem`) item bases | 56 | `done` | All 20 arrows/bolts use `ITEM_BASE_ARROW`; 18 longbows use `ITEM_BASE_BOW`; 18 heavy crossbows use `ITEM_BASE_CROSSBOW` (including skeleton bow AI and dispenser support). |
 | 25 | Longbow firing vanilla & custom arrows | 18 | `done` | Real draw duration, velocity/damage scaling, `Power`/`Flame`/`Infinity`, quiver auto-feed, and custom/explosive/tipped arrows verified live. |
 | 26 | Heavy crossbow loading, aiming, firing & `HudLoadState` | 18 | `done` | Loads bolts (syncing `minecraft:charged_projectiles` and preserving tipped potion ID), aims with `Sharpshooter`, fires 1 or 3 (`Multishot`) bolts with exact 1-bolt conservation (`8 -> 7 -> 7` verified after 35t load + 30t aim). |
-| 27 | Conditional `startUsingItem`, dynamic `getUseAnimation(ItemStack)` & cancellable `MarrowCrossbowItem.onUseTick` | 36 | `blocked:GAP-SW-F3` | `MITX_FLAG_EXPLICIT_START_USE`, `player_start_using_item` (incl. `USE_HAND_STOP`), and `CrossbowItem.isCharged` dynamic `getUseAnimation` all work. Remaining core bug: `MarrowCrossbowItem.onUseTick` calls `super.onUseTick` before `dispatchUseLifecycle`, so mods cannot suppress vanilla `loading_start`/`loading_mid` sounds while aiming a charged crossbow or delay auto-load past 25 ticks for `Heavy`-trait crossbows. |
+| 27 | Conditional `startUsingItem`, dynamic `getUseAnimation(ItemStack)` & cancellable `MarrowCrossbowItem.onUseTick` | 36 | `done` | `MITX_FLAG_EXPLICIT_START_USE`, `player_start_using_item` (incl. `USE_HAND_STOP`), dynamic `CrossbowItem.isCharged` `getUseAnimation`, and `EV_FLAG_ITEM_USE_TICK` cancellation (`#841`) suppressing loading sounds while aiming and delaying auto-load on `Heavy`-trait crossbows (verified live on `lead_heavy_crossbow`: 26t -> `4` bolts, 35t -> `3` bolts). |
 | 28 | World explosions (`dynamite`, `explosive_arrow`, `disable_terrain_damage`, `mob_griefing`) | 2 | `done` | Uses `WorldWrite.explode` (`EXPLODE_BLOCKS \| EXPLODE_DROPS` gated on `!disable_terrain_damage && mob_griefing`). Both verified live (`EXPLOSIVE_ARROW_BLAST_OK` + 5-block dynamite crater). |
 
 ## 3. Weapon Traits, Combat & Oils
@@ -49,7 +49,7 @@
 | # | Upstream Feature / Group | Count | Status | Notes |
 |---|---|---:|---|---|
 | 29 | Core melee traits (Backstab, Chest Damage Bonus, Damage Absorption, Two-Handed I/II, Reach I/II, Sweep I, Lightweight, Heavy, Mounted bonus, Decapitate, Versatile, Nausea/Knockback/Hammer Slam) | 42 defs | `done` | Zero-alloc `@budget(max_heap_allocs: 0)` math in `combat.blood`; `entity_interaction_range = 7.0` (Netherite Pike in creative) and Hammer Slam verified live. |
-| 30 | `QuickStrike` (reduced invulnerability frames, `14` ticks) | 1 | `blocked:GAP-SW-F2` | Wired via deferred `WorldWrite.entity_set_invulnerable_time`, but `Mc264Projectiles.handleSetInvulnTime` calls `Entity.setInvulnerableTime(ticks)` (which triggers `Entity.isTemporarilyInvulnerable()` total immunity for `ticks` full ticks in `26.4.1`) in addition to `LivingEntity.damageCooldownTime = ticks`. |
+| 30 | `QuickStrike` (reduced invulnerability frames, `14` ticks) | 1 | `done` | Deferred `WorldWrite.entity_set_invulnerable_time` updates `LivingEntity.damageCooldownTime` only (`#841`). Verified live in `04` and `05`: two `cestus` hits inside vanilla's 10-tick window dropped Husk health `40.0f -> 38.08f -> 36.160004f`. |
 | 31 | `ArmorPiercing` (50% melee; 12.5% / 25% / 50% bolts) & damage-type attribution | 2 | `done` | `MIT2.armor_pierce_pct` + `WorldWrite.set_armor_pierce_out` + `WorldRead.combat_damage_extra()`. Verified live: `diamond_warhammer` (8.5 dmg, 50% AP) vs 20-armor/8-toughness Husk dealt `40.0 -> 34.719376f` (exact). |
 | 32 | `ShieldBreach` (halberd), `BlockTransformer` (battleaxe strip/scrape), `BlocksAttacks` (parrying dagger) | 3 | `done` | `MIT2` `disable_blocking_secs = 5.0`, `block_transformer_id = "minecraft:axe"` (`BATTLEAXE_STRIP_OK` verified live), and `MIT2_FLAG_BLOCKS_ATTACKS`. |
 | 33 | `Sweep II/III` without `Sweeping Edge` & declarative `MIAM` attribute modifiers | 3 | `done` | `MITX_FLAG_CAN_SWEEP` + `MEXT`/`MIAM` (`entity_interaction_range`, `sweeping_damage_ratio`, `attack_speed` `ADD_MULTIPLIED_BASE`) shown in vanilla tooltips. Verified live: `diamond_greatsword` hit 2 adjacent Husks for `40.0 -> 31.636f` each. |

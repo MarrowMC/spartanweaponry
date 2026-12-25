@@ -1348,12 +1348,10 @@ pub fn catalog_is_vanilla_arrow(cat: Catalog, item_hash: u64) -> bool {
     item_hash == cat.h_mc_arrow || item_hash == cat.h_mc_spectral_arrow || item_hash == cat.h_mc_tipped_arrow
 }
 
-/// Returns `true` when mob head `idx` uses `BLOCK_BASE_SKULL` (`MSKL`).
-/// `spider_head` (`2`) and `cave_spider_head` (`3`) sample vanilla UV `(32, 4)` and stay on
-/// 3D cuboid models until `MSKL` adds `SKULL_PRESET_SPIDER`.
+/// Returns `true` when mob head `idx` uses `BLOCK_BASE_SKULL` (`MSKL`) (all 10 heads).
 @budget(max_heap_allocs: 0)
 pub fn head_uses_mskl(idx: u8) -> bool {
-    idx != 2u8 && idx != 3u8
+    idx.to_u64() < HEAD_COUNT
 }
 
 /// Picks a deterministic weapon `item_hash` from the upstream mob-spawn tag pool (`pool`:

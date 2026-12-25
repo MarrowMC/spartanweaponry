@@ -321,6 +321,14 @@
       "path": "/act",
       "body": {
         "type": "cmd",
+        "text": "/setblock -3 64 2 minecraft:note_block"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
         "text": "/setblock -5 65 2 spartanweaponry:blaze_head[rotation=15]"
       }
     },
@@ -353,7 +361,7 @@
       "path": "/act",
       "body": {
         "type": "cmd",
-        "text": "/setblock -3 65 2 spartanweaponry:spider_head[facing=north]"
+        "text": "/setblock -3 65 2 spartanweaponry:spider_head[rotation=15]"
       }
     },
     {
@@ -369,7 +377,7 @@
       "path": "/act",
       "body": {
         "type": "cmd",
-        "text": "/setblock -2 65 2 spartanweaponry:cave_spider_head[facing=north]"
+        "text": "/setblock -2 65 2 spartanweaponry:cave_spider_head[rotation=1]"
       }
     },
     {
@@ -482,6 +490,14 @@
       "body": {
         "type": "cmd",
         "text": "/execute if block -4 64 2 minecraft:note_block[instrument=custom_head] run say NOTE_BLOCK_CUSTOM_HEAD_OK"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/execute if block -3 64 2 minecraft:note_block[instrument=custom_head] run say SPIDER_NOTE_BLOCK_OK"
       }
     },
     {
@@ -3017,6 +3033,129 @@
       "body": {
         "type": "cmd",
         "text": "/kill @e[tag=sw_qs]"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p hotbar.4 with spartanweaponry:lead_heavy_crossbow 1"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p inventory.0 with spartanweaponry:bolt 4"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "select_hotbar",
+        "slot": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "down",
+        "space": "gui"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 26
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "up",
+        "space": "gui"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/data get entity @p Inventory[{Slot:9b}].count"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "down",
+        "space": "gui"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 35
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "up",
+        "space": "gui"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/data get entity @p Inventory[{Slot:9b}].count"
       }
     },
     {
