@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "group": "spartanweaponry:spear",
+  "key": {
+    "#": "#c:ingots/electrum",
+    "/": "#spartanweaponry:poles"
+  },
+  "pattern": [
+    "#",
+    "/"
+  ],
+  "result": {
+    "id": "spartanweaponry:electrum_spear"
+  }
+}

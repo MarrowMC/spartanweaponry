@@ -1,0 +1,15 @@
+{
+  "type": "minecraft:block",
+  "pools": [
+    {
+      "rolls": 1,
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "spartanweaponry:spider_head"
+        }
+      ]
+    }
+  ],
+  "random_sequence": "spartanweaponry:blocks/spider_head"
+}

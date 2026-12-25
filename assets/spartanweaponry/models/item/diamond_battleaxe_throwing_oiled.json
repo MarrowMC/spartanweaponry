@@ -1,0 +1,7 @@
+{
+  "parent": "spartanweaponry:item/base/battleaxe_throwing",
+  "textures": {
+    "layer0": "spartanweaponry:item/diamond_battleaxe",
+    "layer1": "spartanweaponry:item/coating/battleaxe"
+  }
+}

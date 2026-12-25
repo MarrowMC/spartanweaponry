@@ -1,0 +1,15 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "#": "#c:ingots/gold",
+    "~": "#c:strings"
+  },
+  "pattern": [
+    "#~#",
+    " # "
+  ],
+  "result": {
+    "id": "spartanweaponry:medium_quiver_brace"
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_spider_head": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": [
+              "spartanweaponry:spider_head",
+              "spartanweaponry:cave_spider_head"
+            ]
+          }
+        ]
+      }
+    },
+    "has_the_recipe": {
+      "trigger": "minecraft:recipe_unlocked",
+      "conditions": {
+        "recipes": "spartanweaponry:spider_eye_from_spider_head"
+      }
+    }
+  },
+  "requirements": [
+    [
+      "has_spider_head",
+      "has_the_recipe"
+    ]
+  ],
+  "rewards": {
+    "recipes": [
+      "spartanweaponry:spider_eye_from_spider_head"
+    ]
+  },
+  "sends_telemetry_event": false
+}

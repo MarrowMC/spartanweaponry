@@ -1,0 +1,165 @@
+// Unofficial Marrow port of ObliviousSpartan/SpartanWeaponry (3.2.1, Apache-2.0).
+// Not made by, endorsed by, or affiliated with ObliviousSpartan or upstream contributors.
+Mod {
+    id: "spartanweaponry"
+    name: "Spartan Weaponry (Unofficial Marrow Port)"
+    version: "0.0.1"
+    side: .Both
+    sdk: "^0.3.7"
+    mc: ["26.4.1"]
+    license: "Apache-2.0"
+    description: "An expanded arsenal of melee, ranged, and throwing weapons, weapon traits, quivers, weapon oils, and mob heads. Unofficial Marrow port of ObliviousSpartan/SpartanWeaponry (3.2.1)."
+    icon: "assets/spartanweaponry/icon.png"
+    homepage: "https://github.com/MarrowMC/spartanweaponry"
+    issues: "https://github.com/MarrowMC/spartanweaponry/issues"
+    repo: "https://github.com/MarrowMC/spartanweaponry"
+    authors: ["MarrowMC", "ObliviousSpartan"]
+    contributors: [
+        Credit { name: "MarrowMC (unofficial port)", role: "Author", homepage: "https://github.com/MarrowMC/spartanweaponry" },
+        Credit { name: "ObliviousSpartan (upstream)", role: "Author", homepage: "https://github.com/ObliviousSpartan/SpartanWeaponry" },
+        Credit { name: "xwerffx (upstream art and weapon ideas)", role: "Contributor", homepage: "https://github.com/ObliviousSpartan/SpartanWeaponry" },
+        Credit { name: "Upstream translators (see THIRD_PARTY_NOTICES.md)", role: "Contributor", homepage: "https://github.com/ObliviousSpartan/SpartanWeaponry" }
+    ]
+    links: [
+        Link { key: "modmenu.modrinth", url: "https://modrinth.com/mod/spartan-weaponry" },
+        Link { key: "modmenu.curseforge", url: "https://www.curseforge.com/minecraft/mc-mods/spartan-weaponry" }
+    ]
+    has_config_screen: true
+    update_checker: true
+    namespaces: ["spartanweaponry"]
+    caps: [.Render, .WorldRead, .WorldWrite, .Input, .Hud, .Assets, .Net, .Save]
+    hooks: [
+        .Init,
+        .Shutdown,
+        .ServerTick,
+        .ClientTick,
+        .PlayerJoin,
+        .PlayerLeave,
+        .PlayerDeath,
+        .BlockInteract,
+        .ItemAction,
+        .CombatDamage,
+        .LootModify,
+        .CraftEval,
+        .WorldLoad,
+        .WorldSave,
+        .ConfigReload,
+        .CommandExec,
+        .ClientCommand,
+        .NetC2s,
+        .NetS2c,
+        .Hud2d,
+        .ItemTooltip,
+        .ScreenLifecycle,
+    ]
+    commands: [
+        Command {
+            name: "spartanweaponry"
+            aliases: ["sw"]
+            side: .Server
+            perm_level: 2
+            executable: false
+            children: [
+                Literal {
+                    name: "applyOil"
+                    perm_level: 2
+                    executable: false
+                    children: [
+                        Arg {
+                            name: "player"
+                            kind: .Player
+                            perm_level: 2
+                            executable: false
+                            children: [
+                                Arg {
+                                    name: "oil"
+                                    kind: .Ident
+                                    perm_level: 2
+                                    executable: true
+                                    suggestions: [
+                                        "spartanweaponry:undead",
+                                        "spartanweaponry:undead_strong",
+                                        "spartanweaponry:arthropod",
+                                        "spartanweaponry:arthropod_strong",
+                                        "spartanweaponry:cryotic",
+                                        "spartanweaponry:cryotic_strong",
+                                        "spartanweaponry:necrotic",
+                                        "spartanweaponry:necrotic_strong",
+                                        "spartanweaponry:creeper",
+                                        "spartanweaponry:creeper_strong",
+                                        "spartanweaponry:aquatic",
+                                        "spartanweaponry:aquatic_strong",
+                                        "spartanweaponry:ender",
+                                        "spartanweaponry:ender_strong",
+                                        "spartanweaponry:wither",
+                                        "spartanweaponry:wither_long",
+                                        "spartanweaponry:wither_strong"
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                },
+                Literal {
+                    name: "applyPotionOil"
+                    perm_level: 2
+                    executable: false
+                    children: [
+                        Arg {
+                            name: "player"
+                            kind: .Player
+                            perm_level: 2
+                            executable: false
+                            children: [
+                                Arg {
+                                    name: "potion"
+                                    kind: .Ident
+                                    perm_level: 2
+                                    executable: true
+                                    suggestions: [
+                                        "minecraft:slowness",
+                                        "minecraft:long_slowness",
+                                        "minecraft:strong_slowness",
+                                        "minecraft:harming",
+                                        "minecraft:strong_harming",
+                                        "minecraft:poison",
+                                        "minecraft:long_poison",
+                                        "minecraft:strong_poison",
+                                        "minecraft:weakness",
+                                        "minecraft:long_weakness",
+                                        "minecraft:wind_charged",
+                                        "minecraft:weaving",
+                                        "minecraft:oozing",
+                                        "minecraft:infested",
+                                        "minecraft:freezing",
+                                        "minecraft:long_freezing"
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                },
+                Literal {
+                    name: "clearOil"
+                    perm_level: 2
+                    executable: false
+                    children: [
+                        Arg {
+                            name: "player"
+                            kind: .Player
+                            perm_level: 2
+                            executable: true
+                        }
+                    ]
+                }
+            ]
+        },
+        Command {
+            name: "swconfig"
+            side: .Client
+            perm_level: 0
+            executable: true
+        }
+    ]
+    deps: []
+}

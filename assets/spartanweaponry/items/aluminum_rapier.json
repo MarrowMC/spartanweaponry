@@ -1,0 +1,26 @@
+{
+  "model": {
+    "type": "minecraft:condition",
+    "property": "minecraft:custom_model_data",
+    "index": 0,
+    "on_false": {
+      "type": "minecraft:model",
+      "model": "spartanweaponry:item/aluminum_rapier"
+    },
+    "on_true": {
+      "type": "minecraft:model",
+      "model": "spartanweaponry:item/aluminum_rapier_oiled",
+      "tints": [
+        {
+          "type": "minecraft:constant",
+          "value": -1
+        },
+        {
+          "type": "minecraft:custom_model_data",
+          "index": 0,
+          "default": -1
+        }
+      ]
+    }
+  }
+}

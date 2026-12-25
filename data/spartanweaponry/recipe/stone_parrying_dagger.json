@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "group": "spartanweaponry:parrying_dagger",
+  "key": {
+    "#": "#c:cobblestones",
+    "|": "spartanweaponry:handle"
+  },
+  "pattern": [
+    " #",
+    "#|"
+  ],
+  "result": {
+    "id": "spartanweaponry:stone_parrying_dagger"
+  }
+}

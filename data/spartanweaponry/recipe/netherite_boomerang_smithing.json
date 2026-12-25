@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:smithing_transform",
+  "template": "minecraft:netherite_upgrade_smithing_template",
+  "base": "spartanweaponry:diamond_boomerang",
+  "addition": "#c:ingots/netherite",
+  "result": {
+    "id": "spartanweaponry:netherite_boomerang"
+  }
+}

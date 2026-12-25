@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "group": "spartanweaponry:glaive",
+  "key": {
+    "#": "#c:cobblestones",
+    "/": "spartanweaponry:pole"
+  },
+  "pattern": [
+    " #",
+    " #",
+    " /"
+  ],
+  "result": {
+    "id": "spartanweaponry:stone_glaive"
+  }
+}

@@ -1,0 +1,384 @@
+namespace spartanweaponry
+
+// Bounded, fail-closed readers and writers for Spartan Weaponry item metadata
+// stored in vanilla `minecraft:custom_data` (read via `ITEM_TEXT_CUSTOM_DATA`
+// as double-quoted SNBT) and `minecraft:custom_model_data` (written via
+// `WorldWrite.component_intern_snbt(..., SNBT_ITEM_COMPONENTS, ...)`).
+
+/// Maximum `ITEM_TEXT_CUSTOM_DATA` byte length scanned by our parser.
+pub const CUSTOM_DATA_MAX_BYTES: u64 = 1024u64
+
+/// Decoded oil state from a `weapon_oil` bottle or an oiled weapon.
+@derive(Copy, Eq)
+pub struct OilState {
+    /// Oil ID (`OIL_*`, `OIL_NONE` = 0 when absent/uncoated).
+    pub oil_id: u8
+    /// Potion oil index (`0..16`) when `oil_id == OIL_POTION`, else `255`.
+    pub potion_idx: u8
+    /// Remaining uses (`0` on a bottle or uncoated weapon).
+    pub uses: i32
+    /// Maximum uses recorded when applied.
+    pub max_uses: i32
+}
+
+/// Returns an empty (uncoated) `OilState`.
+@budget(max_heap_allocs: 0)
+pub fn oil_state_none() -> OilState {
+    OilState { oil_id: OIL_NONE, potion_idx: 255u8, uses: 0i32, max_uses: 0i32 }
+}
+
+/// Returns `true` when `s` represents an active, non-empty oil coating with uses left.
+@budget(max_heap_allocs: 0)
+pub fn oil_state_is_active(s: OilState) -> bool {
+    if s.oil_id == OIL_NONE || s.uses <= 0i32 {
+        return false
+    }
+    if s.oil_id == OIL_POTION {
+        return s.potion_idx.to_u64() < POTION_OIL_COUNT
+    }
+    s.oil_id.to_u64() < OIL_COUNT
+}
+
+/// Returns the 24-bit RGB tint color for `s`.
+pub fn oil_state_rgb(s: OilState) -> u32 {
+    if s.oil_id == OIL_POTION && s.potion_idx.to_u64() < POTION_OIL_COUNT {
+        return potion_oil_spec(s.potion_idx).rgb
+    }
+    oil_spec(s.oil_id).rgb
+}
+
+/// Decoded quiver metadata stored alongside `minecraft:container`.
+@derive(Copy, Eq)
+pub struct QuiverMeta {
+    /// Whether automatic ammo pickup is enabled.
+    pub ammo_collect: bool
+    /// Zero-based priority slot index (`0..12`).
+    pub priority_slot: u8
+    /// `item_hash` of a displaced offhand item (`0` when none).
+    pub moved_item_hash: u64
+    /// Player inventory slot (`0..35`) where the displaced offhand item was parked (`255` when none).
+    pub moved_slot: u8
+}
+
+/// Returns default `QuiverMeta`.
+@budget(max_heap_allocs: 0)
+pub fn quiver_meta_default() -> QuiverMeta {
+    QuiverMeta { ammo_collect: false, priority_slot: 0u8, moved_item_hash: 0u64, moved_slot: 255u8 }
+}
+
+/// Decoded throwing-weapon metadata.
+@derive(Copy, Eq)
+pub struct ThrowingMeta {
+    /// Number of ammo units currently expended (`0` = full).
+    pub ammo_used: i32
+    /// True when this stack is the original (keeps empty stack, allows anvil repair).
+    pub original: bool
+    /// True when `sw_orig` was explicitly present in `custom_data`.
+    pub has_tag: bool
+    /// Upper 64 bits of stack-linking UUID (`0` when uninitialized).
+    pub uid_hi: u64
+    /// Lower 64 bits of stack-linking UUID (`0` when uninitialized).
+    pub uid_lo: u64
+}
+
+/// Returns default (full, original, uninitialized) `ThrowingMeta`.
+@budget(max_heap_allocs: 0)
+pub fn throwing_meta_default() -> ThrowingMeta {
+    ThrowingMeta { ammo_used: 0i32, original: true, has_tag: false, uid_hi: 0u64, uid_lo: 0u64 }
+}
+
+/// Decoded heavy crossbow loaded-bolt metadata.
+@derive(Copy, Eq)
+pub struct CrossbowMeta {
+    /// True when loaded and ready to aim/fire.
+    pub charged: bool
+    /// Loaded bolt `AmmoSpec` index (`11..20`, or `255` when none).
+    pub bolt_idx: u8
+    /// Number of loaded bolts (`1`, or `3` with Multishot).
+    pub bolt_count: u8
+}
+
+/// Returns unloaded `CrossbowMeta`.
+@budget(max_heap_allocs: 0)
+pub fn crossbow_meta_empty() -> CrossbowMeta {
+    CrossbowMeta { charged: false, bolt_idx: 255u8, bolt_count: 0u8 }
+}
+
+// --- Tiny bounded SNBT field readers (accepts both `"key":val` and `key:val`) ---
+
+priv fn snbt_find_value_start(snbt: str, key: str) -> Option<u64> {
+    let n: u64 = snbt.len()
+    let kl: u64 = key.len()
+    if n < kl + 3u64 || kl == 0u64 || n > CUSTOM_DATA_MAX_BYTES {
+        return .None
+    }
+    let quoted: str = "\"$key\":"
+    if (snbt.find(quoted) ?? n) < n {
+        let idx: u64 = snbt.find(quoted) ?? n
+        let p: u64 = idx + quoted.len()
+        while p < n && snbt.byte(p) == ' ' { p += 1u64 }
+        return .Some(p)
+    }
+    let bare: str = "$key:"
+    let idx2: u64 = snbt.find(bare) ?? n
+    if idx2 < n && (idx2 == 0u64 || snbt.byte(idx2 - 1u64) == '{' || snbt.byte(idx2 - 1u64) == ',' || snbt.byte(idx2 - 1u64) == ' ') {
+        let p: u64 = idx2 + bare.len()
+        while p < n && snbt.byte(p) == ' ' { p += 1u64 }
+        return .Some(p)
+    }
+    .None
+}
+
+/// Reads a quoted string value for `key` from a flat `ITEM_TEXT_CUSTOM_DATA` SNBT compound.
+pub fn snbt_get_str(snbt: str, key: str) -> Option<str> {
+    let .Some(p0) = snbt_find_value_start(snbt, key) else { return .None }
+    let n: u64 = snbt.len()
+    if p0 >= n || snbt.byte(p0) != '"' {
+        return .None
+    }
+    let p: u64 = p0 + 1u64
+    let start: u64 = p
+    while p < n {
+        let ch: u8 = snbt.byte(p)
+        if ch == '\\' {
+            return .None // We only store plain identifier strings; reject escapes cleanly.
+        }
+        if ch == '"' {
+            if !snbt.is_char_boundary(start) || !snbt.is_char_boundary(p) {
+                return .None
+            }
+            return .Some(snbt[start..p].clone())
+        }
+        p += 1u64
+    }
+    .None
+}
+
+/// Reads a signed integer (or SNBT `0b`/`1b`/`true`/`false`) for `key`.
+pub fn snbt_get_i64(snbt: str, key: str) -> Option<i64> {
+    let .Some(p0) = snbt_find_value_start(snbt, key) else { return .None }
+    let n: u64 = snbt.len()
+    if p0 >= n { return .None }
+    if p0 + 4u64 <= n && snbt.byte(p0) == 't' && snbt.byte(p0 + 1u64) == 'r' && snbt.byte(p0 + 2u64) == 'u' && snbt.byte(p0 + 3u64) == 'e' {
+        return .Some(1i64)
+    }
+    if p0 + 5u64 <= n && snbt.byte(p0) == 'f' && snbt.byte(p0 + 1u64) == 'a' && snbt.byte(p0 + 2u64) == 'l' && snbt.byte(p0 + 3u64) == 's' && snbt.byte(p0 + 4u64) == 'e' {
+        return .Some(0i64)
+    }
+    let p: u64 = p0
+    let neg: bool = false
+    if snbt.byte(p) == '-' {
+        neg = true
+        p += 1u64
+    }
+    let acc: u64 = 0u64
+    let digits: u64 = 0u64
+    let limit: u64 = if neg { 9223372036854775808u64 } else { 9223372036854775807u64 }
+    while p < n {
+        let ch: u8 = snbt.byte(p)
+        if ch < '0' || ch > '9' {
+            break
+        }
+        let d: u64 = (ch - '0').to_u64()
+        if acc > (limit - d) / 10u64 {
+            return .None
+        }
+        acc = acc * 10u64 + d
+        digits += 1u64
+        p += 1u64
+    }
+    if digits == 0u64 {
+        return .None
+    }
+    if neg {
+        if acc == 9223372036854775808u64 {
+            .Some(std.i64.MIN)
+        } else {
+            .Some(-(acc.to_i64()))
+        }
+    } else {
+        .Some(acc.to_i64())
+    }
+}
+
+/// Formats a `u64` as a 16-char lowercase hex string (avoids signed `i64` SNBT overflow).
+pub fn u64_to_hex16(v: u64) -> str {
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(16u64)
+    let i: u64 = 0u64
+    while i < 16u64 {
+        let shift: u64 = (15u64 - i) * 4u64
+        let nib: u8 = ((v >> shift) & 0xFu64).to_u8()
+        let ch: u8 = if nib < 10u8 { '0' + nib } else { 'a' + (nib - 10u8) }
+        b.push_byte(ch)
+        i += 1u64
+    }
+    b.to_str() ?? "0000000000000000"
+}
+
+/// Parses a 1..=16-char hex string into `u64`, failing closed on invalid characters.
+pub fn hex_to_u64(s: str) -> Option<u64> {
+    let n: u64 = s.len()
+    if n == 0u64 || n > 16u64 {
+        return .None
+    }
+    let acc: u64 = 0u64
+    let i: u64 = 0u64
+    while i < n {
+        let ch: u8 = s.byte(i)
+        let d: u64 = if ch >= '0' && ch <= '9' { (ch - '0').to_u64() }
+            else if ch >= 'a' && ch <= 'f' { (ch - 'a' + 10u8).to_u64() }
+            else if ch >= 'A' && ch <= 'F' { (ch - 'A' + 10u8).to_u64() }
+            else { return .None }
+        acc = (acc << 4u64) | d
+        i += 1u64
+    }
+    .Some(acc)
+}
+
+/// Parses `OilState` from a `minecraft:custom_data` SNBT string.
+pub fn parse_oil_state(snbt: str, cfg: SwConfig) -> OilState {
+    if snbt.is_empty() { return oil_state_none() }
+    let .Some(oil_str) = snbt_get_str(snbt, "sw_oil") else { return oil_state_none() }
+    let .Some(oid) = oil_id_from_str(oil_str) else { return oil_state_none() }
+    if oid == OIL_NONE { return oil_state_none() }
+    let pidx: u8 = 255u8
+    if oid == OIL_POTION {
+        let .Some(ps) = snbt_get_str(snbt, "sw_potion") else { return oil_state_none() }
+        let .Some(pi) = potion_oil_from_str(ps) else { return oil_state_none() }
+        pidx = pi
+    }
+    let sp: OilSpec = oil_spec(oid)
+    let def_max: i32 = if sp.sustained { cfg.oil_uses_long } else { cfg.oil_uses_normal }
+    let raw_max: i64 = snbt_get_i64(snbt, "sw_max") ?? def_max.to_i64()
+    let max_u: i32 = if raw_max < 1i64 { def_max } else if raw_max > 1000i64 { 1000i32 } else { raw_max.to_i32() }
+    let raw_uses: i64 = snbt_get_i64(snbt, "sw_uses") ?? 0i64
+    let uses: i32 = if raw_uses < 0i64 { 0i32 } else if raw_uses > max_u.to_i64() { max_u } else { raw_uses.to_i32() }
+    OilState { oil_id: oid, potion_idx: pidx, uses, max_uses: max_u }
+}
+
+/// Builds a `DataComponentPatch` SNBT string applying `s` onto an oilable weapon (including tinted coating).
+pub fn build_weapon_oil_patch_snbt(s: OilState) -> str {
+    if !oil_state_is_active(s) {
+        return "{\"!minecraft:custom_model_data\":{},\"minecraft:custom_data\":{}}"
+    }
+    let sp: OilSpec = oil_spec(s.oil_id)
+    let argb: i32 = rgb_to_signed_argb(oil_state_rgb(s))
+    if s.oil_id == OIL_POTION {
+        let ps: PotionOilSpec = potion_oil_spec(s.potion_idx)
+        return "{\"minecraft:custom_data\":{sw_oil:\"potion\",sw_potion:\"${ps.id}\",sw_uses:${s.uses},sw_max:${s.max_uses}},\"minecraft:custom_model_data\":{flags:[true],colors:[$argb]}}"
+    }
+    "{\"minecraft:custom_data\":{sw_oil:\"${sp.key}\",sw_uses:${s.uses},sw_max:${s.max_uses}},\"minecraft:custom_model_data\":{flags:[true],colors:[$argb]}}"
+}
+
+/// Builds a `DataComponentPatch` SNBT string for a `weapon_oil` bottle item.
+pub fn build_oil_bottle_patch_snbt(oil_id: u8, potion_idx: u8) -> str {
+    if oil_id == OIL_POTION && potion_idx.to_u64() < POTION_OIL_COUNT {
+        let ps: PotionOilSpec = potion_oil_spec(potion_idx)
+        let argb: i32 = rgb_to_signed_argb(ps.rgb)
+        return "{\"minecraft:custom_data\":{sw_oil:\"potion\",sw_potion:\"${ps.id}\"},\"minecraft:custom_model_data\":{colors:[$argb]},\"minecraft:enchantment_glint_override\":true}"
+    }
+    let sp: OilSpec = oil_spec(oil_id)
+    let argb: i32 = rgb_to_signed_argb(sp.rgb)
+    "{\"minecraft:custom_data\":{sw_oil:\"${sp.key}\"},\"minecraft:custom_model_data\":{colors:[$argb]}}"
+}
+
+/// Parses `QuiverMeta` from a `minecraft:custom_data` SNBT string, clamping `priority_slot` to `0..capacity`.
+pub fn parse_quiver_meta(snbt: str, capacity: u8) -> QuiverMeta {
+    let m: QuiverMeta = quiver_meta_default()
+    if snbt.is_empty() { return m }
+    m.ammo_collect = (snbt_get_i64(snbt, "sw_collect") ?? 0i64) != 0i64
+    let pr: i64 = snbt_get_i64(snbt, "sw_prio") ?? 0i64
+    let cap: i64 = if capacity == 0u8 { 1i64 } else { capacity.to_i64() }
+    m.priority_slot = if pr >= 0i64 && pr < cap { pr.to_u8() } else { 0u8 }
+    if snbt_get_str(snbt, "sw_oh_hash") is .Some(hx) {
+        let h: u64 = hex_to_u64(hx) ?? 0u64
+        let sl: i64 = snbt_get_i64(snbt, "sw_oh_slot") ?? -1i64
+        if h != 0u64 && sl >= 0i64 && sl < 36i64 {
+            m.moved_item_hash = h
+            m.moved_slot = sl.to_u8()
+        }
+    }
+    m
+}
+
+/// Builds a `DataComponentPatch` SNBT string for quiver metadata and icon fill state (`0..=5`).
+pub fn build_quiver_meta_patch_snbt(m: QuiverMeta, icon_state: u8) -> str {
+    let col: i32 = if m.ammo_collect { 1i32 } else { 0i32 }
+    let pr: u32 = m.priority_slot.to_u32()
+    let st: u32 = if icon_state > 5u8 { 5u32 } else { icon_state.to_u32() }
+    if m.moved_item_hash != 0u64 && m.moved_slot < 36u8 {
+        let hx: str = u64_to_hex16(m.moved_item_hash)
+        let sl: u32 = m.moved_slot.to_u32()
+        return "{\"minecraft:custom_data\":{sw_collect:$col,sw_prio:$pr,sw_oh_hash:\"$hx\",sw_oh_slot:$sl},\"minecraft:custom_model_data\":{floats:[$st.0f]}}"
+    }
+    "{\"minecraft:custom_data\":{sw_collect:$col,sw_prio:$pr},\"minecraft:custom_model_data\":{floats:[$st.0f]}}"
+}
+
+/// Parses `ThrowingMeta` from a `minecraft:custom_data` SNBT string.
+pub fn parse_throwing_meta(snbt: str, max_ammo: i32) -> ThrowingMeta {
+    let m: ThrowingMeta = throwing_meta_default()
+    if snbt.is_empty() { return m }
+    let lim: i32 = if max_ammo < 1i32 { 1i32 } else { max_ammo }
+    if snbt_get_i64(snbt, "sw_ammo_used") is .Some(u) {
+        m.ammo_used = if u < 0i64 { 0i32 } else if u > lim.to_i64() { lim } else { u.to_i32() }
+        m.has_tag = true
+    }
+    if snbt_get_i64(snbt, "sw_orig") is .Some(o) {
+        m.original = o != 0i64
+        m.has_tag = true
+    }
+    if snbt_get_str(snbt, "sw_uid_hi") is .Some(hi) {
+        m.uid_hi = hex_to_u64(hi) ?? 0u64
+    }
+    if snbt_get_str(snbt, "sw_uid_lo") is .Some(lo) {
+        m.uid_lo = hex_to_u64(lo) ?? 0u64
+    }
+    m
+}
+
+/// Builds a `DataComponentPatch` SNBT string for a throwing weapon (setting empty-model flag when depleted).
+pub fn build_throwing_patch_snbt(m: ThrowingMeta, max_ammo: i32, damage: i32) -> str {
+    let orig: i32 = if m.original { 1i32 } else { 0i32 }
+    let hi: str = u64_to_hex16(m.uid_hi)
+    let lo: str = u64_to_hex16(m.uid_lo)
+    let empty_flag: str = if m.ammo_used >= max_ammo { "true" } else { "false" }
+    if damage >= 0i32 {
+        return "{\"minecraft:custom_data\":{sw_ammo_used:${m.ammo_used},sw_orig:$orig,sw_uid_hi:\"$hi\",sw_uid_lo:\"$lo\"},\"minecraft:custom_model_data\":{flags:[$empty_flag]},\"minecraft:damage\":$damage}"
+    }
+    "{\"minecraft:custom_data\":{sw_ammo_used:${m.ammo_used},sw_orig:$orig,sw_uid_hi:\"$hi\",sw_uid_lo:\"$lo\"},\"minecraft:custom_model_data\":{flags:[$empty_flag]}}"
+}
+
+/// Parses `CrossbowMeta` from a `minecraft:custom_data` SNBT string.
+pub fn parse_crossbow_meta(snbt: str) -> CrossbowMeta {
+    if snbt.is_empty() { return crossbow_meta_empty() }
+    let ch: bool = (snbt_get_i64(snbt, "sw_charged") ?? 0i64) != 0i64
+    if !ch { return crossbow_meta_empty() }
+    let bi: i64 = snbt_get_i64(snbt, "sw_bolt_idx") ?? 11i64
+    let bc: i64 = snbt_get_i64(snbt, "sw_bolt_cnt") ?? 1i64
+    let bidx: u8 = if bi >= 11i64 && bi < 20i64 { bi.to_u8() } else { 11u8 }
+    let bcnt: u8 = if bc == 3i64 { 3u8 } else { 1u8 }
+    CrossbowMeta { charged: true, bolt_idx: bidx, bolt_count: bcnt }
+}
+
+/// Builds a `DataComponentPatch` SNBT string for a heavy crossbow's charged state.
+pub fn build_crossbow_patch_snbt(m: CrossbowMeta) -> str {
+    if !m.charged {
+        return "{\"!minecraft:custom_model_data\":{},\"minecraft:custom_data\":{}}"
+    }
+    let bi: u32 = m.bolt_idx.to_u32()
+    let bc: u32 = m.bolt_count.to_u32()
+    "{\"minecraft:custom_data\":{sw_charged:1,sw_bolt_idx:$bi,sw_bolt_cnt:$bc},\"minecraft:custom_model_data\":{flags:[true]}}"
+}
+
+/// Reads `minecraft:custom_data` SNBT for `(item_hash, meta_id)` via `WorldRead.item_text_for`.
+pub fn read_custom_data_snbt(item_hash: u64, meta_id: u32) -> str needs { marrow.WorldRead } {
+    if item_hash == 0u64 || meta_id == 0u32 || meta_id == META_INVALID {
+        return ""
+    }
+    let buf: [u8; 1024] = [0u8; 1024]
+    let n: u32 = marrow.WorldRead.item_text_for(item_hash, meta_id, marrow.ITEM_TEXT_CUSTOM_DATA, 0u32, mut buf)
+    if n == 0u32 || n.to_u64() > CUSTOM_DATA_MAX_BYTES {
+        return ""
+    }
+    std.text.from_utf8_slice(buf[0u64..n.to_u64()]) ?? ""
+}

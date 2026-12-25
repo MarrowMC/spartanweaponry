@@ -1,0 +1,36 @@
+{
+  "parent": "spartanweaponry:spear",
+  "display": {
+    "announce_to_chat": true,
+    "description": {
+      "translate": "advancement.spartanweaponry.craft_lance.desc"
+    },
+    "frame": "task",
+    "hidden": false,
+    "icon": {
+      "id": "spartanweaponry:iron_lance"
+    },
+    "show_toast": true,
+    "title": {
+      "translate": "advancement.spartanweaponry.craft_lance.title"
+    }
+  },
+  "criteria": {
+    "has_lance": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "#spartanweaponry:lances"
+          }
+        ]
+      }
+    }
+  },
+  "requirements": [
+    [
+      "has_lance"
+    ]
+  ],
+  "sends_telemetry_event": false
+}

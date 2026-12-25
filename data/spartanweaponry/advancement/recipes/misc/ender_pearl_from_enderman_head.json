@@ -1,0 +1,33 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_enderman_head": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "spartanweaponry:enderman_head"
+          }
+        ]
+      }
+    },
+    "has_the_recipe": {
+      "trigger": "minecraft:recipe_unlocked",
+      "conditions": {
+        "recipes": "spartanweaponry:ender_pearl_from_enderman_head"
+      }
+    }
+  },
+  "requirements": [
+    [
+      "has_enderman_head",
+      "has_the_recipe"
+    ]
+  ],
+  "rewards": {
+    "recipes": [
+      "spartanweaponry:ender_pearl_from_enderman_head"
+    ]
+  },
+  "sends_telemetry_event": false
+}

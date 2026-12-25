@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    "#spartanweaponry:longswords",
+    "#spartanweaponry:katanas",
+    "#spartanweaponry:sabers",
+    "#spartanweaponry:lances"
+  ]
+}

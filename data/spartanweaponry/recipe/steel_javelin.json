@@ -1,0 +1,15 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "group": "spartanweaponry:javelin",
+  "key": {
+    "#": "#c:ingots/steel",
+    "/": "spartanweaponry:pole"
+  },
+  "pattern": [
+    "/#"
+  ],
+  "result": {
+    "id": "spartanweaponry:steel_javelin"
+  }
+}

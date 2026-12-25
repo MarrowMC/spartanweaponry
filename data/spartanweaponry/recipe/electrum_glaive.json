@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "group": "spartanweaponry:glaive",
+  "key": {
+    "#": "#c:ingots/electrum",
+    "/": "spartanweaponry:pole"
+  },
+  "pattern": [
+    " #",
+    " #",
+    " /"
+  ],
+  "result": {
+    "id": "spartanweaponry:electrum_glaive"
+  }
+}

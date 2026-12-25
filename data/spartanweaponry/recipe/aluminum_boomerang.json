@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "group": "spartanweaponry:boomerang",
+  "key": {
+    "#": "#spartanweaponry:ingots/aluminum",
+    "P": "#minecraft:planks"
+  },
+  "pattern": [
+    "#PP",
+    "P  ",
+    "P  "
+  ],
+  "result": {
+    "id": "spartanweaponry:aluminum_boomerang"
+  }
+}

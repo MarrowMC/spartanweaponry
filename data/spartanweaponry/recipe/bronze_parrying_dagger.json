@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "group": "spartanweaponry:parrying_dagger",
+  "key": {
+    "#": "#c:ingots/bronze",
+    "|": "spartanweaponry:handle"
+  },
+  "pattern": [
+    " #",
+    "#|"
+  ],
+  "result": {
+    "id": "spartanweaponry:bronze_parrying_dagger"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:crafting_imbue",
+  "material": "spartanweaponry:copper_bolt",
+  "source": "minecraft:lingering_potion",
+  "result": {
+    "id": "spartanweaponry:tipped_copper_bolt",
+    "count": 8
+  }
+}

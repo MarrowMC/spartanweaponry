@@ -1,0 +1,30 @@
+{
+  "parent": "spartanweaponry:root",
+  "display": {
+    "announce_to_chat": true,
+    "description": {
+      "translate": "advancement.spartanweaponry.brew_oil.desc"
+    },
+    "frame": "task",
+    "hidden": false,
+    "icon": {
+      "id": "spartanweaponry:weapon_oil"
+    },
+    "show_toast": true,
+    "title": {
+      "translate": "advancement.spartanweaponry.brew_oil.title"
+    }
+  },
+  "criteria": {
+    "has_brewed_oil": {
+      "trigger": "spartanweaponry:brew_oil",
+      "conditions": {}
+    }
+  },
+  "requirements": [
+    [
+      "has_brewed_oil"
+    ]
+  ],
+  "sends_telemetry_event": false
+}

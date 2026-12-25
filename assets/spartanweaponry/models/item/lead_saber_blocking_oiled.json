@@ -1,0 +1,7 @@
+{
+  "parent": "spartanweaponry:item/base/saber_blocking",
+  "textures": {
+    "layer0": "spartanweaponry:item/lead_saber",
+    "layer1": "spartanweaponry:item/coating/saber"
+  }
+}

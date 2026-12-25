@@ -1,0 +1,1187 @@
+namespace spartanweaponry
+
+// Canonical static catalog of Spartan Weaponry 3.2.1 materials, archetypes,
+// weapon traits, oils, harmful potion oils, ammo, quivers, and mob heads, plus
+// a sorted binary-search index for zero-allocation runtime lookups.
+
+/// Mod and Minecraft resource namespace.
+pub const MOD_ID: str = "spartanweaponry"
+
+/// Custom Marrow screen ID for the Arrow/Bolt Quiver GUI.
+pub const SCREEN_ID_QUIVER: u16 = 3501u16
+/// Custom Marrow screen ID for the Spartan Weaponry Config GUI.
+pub const SCREEN_ID_CONFIG: u16 = 3502u16
+
+/// Canonical player offhand inventory slot index in `WorldRead.player_slot_get`.
+pub const SLOT_OFFHAND: u16 = 40u16
+/// Total main player inventory slots (`0..8` hotbar, `9..35` main).
+pub const PLAYER_MAIN_SLOTS: u64 = 36u64
+/// Maximum quiver slot count (Huge Quiver).
+pub const QUIVER_MAX_SLOTS: u64 = 12u64
+/// Maximum vanilla stack size for standard ammo.
+pub const VANILLA_MAX_STACK: u32 = 99u32
+/// Invalid interned component metadata sentinel.
+pub const META_INVALID: u32 = 0xFFFF_FFFFu32
+/// Continuous hold-to-use duration in ticks (1 hour, matching vanilla bow/crossbow).
+pub const USE_DURATION_HOLD: u32 = 72000u32
+
+/// `EventContext.flags` bit 0: sneaking.
+pub const EV_SNEAKING: u32 = 1u32 << 0u32
+/// `EventContext.flags` bit 1: offhand.
+pub const EV_OFFHAND: u32 = 1u32 << 1u32
+/// `EventContext.flags` bit 2: creative mode.
+pub const EV_CREATIVE: u32 = 1u32 << 2u32
+
+/// Network channel name for C2S and S2C Spartan Weaponry packets.
+pub const NET_CHANNEL_NAME: str = "spartanweaponry:main"
+/// Save blob key string for persisted mod configuration.
+pub const SAVE_KEY_CONFIG_NAME: str = "spartanweaponry:config_v1"
+
+/// Weapon trait bit: `throwable` (dagger).
+pub const TRAIT_THROWABLE: u64 = 1u64 << 0u64
+/// Weapon trait bit: `block_melee` (parrying dagger).
+pub const TRAIT_BLOCK_MELEE: u64 = 1u64 << 1u64
+/// Weapon trait bit: `two_handed_1` (-50% damage, Mining Fatigue III with offhand).
+pub const TRAIT_TWO_HANDED_1: u64 = 1u64 << 2u64
+/// Weapon trait bit: `two_handed_2` (-75% damage, Mining Fatigue IV with offhand).
+pub const TRAIT_TWO_HANDED_2: u64 = 1u64 << 3u64
+/// Weapon trait bit: `chest_damage_bonus` (2.0x vs no chestplate).
+pub const TRAIT_BONUS_CHEST: u64 = 1u64 << 4u64
+/// Weapon trait bit: `head_damage_bonus` (1.5x vs no helmet).
+pub const TRAIT_BONUS_HEAD: u64 = 1u64 << 5u64
+/// Weapon trait bit: `riding_damage_bonus` (2.0x while mounted).
+pub const TRAIT_BONUS_RIDING: u64 = 1u64 << 6u64
+/// Weapon trait bit: `thrown_damage_bonus_1` (2.0x thrown).
+pub const TRAIT_BONUS_THROWN_1: u64 = 1u64 << 7u64
+/// Weapon trait bit: `thrown_damage_bonus_2` (3.0x thrown, javelin).
+pub const TRAIT_BONUS_THROWN_2: u64 = 1u64 << 8u64
+/// Weapon trait bit: `unarmoured_damage_bonus` (3.0x vs no armor).
+pub const TRAIT_BONUS_UNARMOURED: u64 = 1u64 << 9u64
+/// Weapon trait bit: `undead_damage_bonus` (1.5x vs undead).
+pub const TRAIT_BONUS_UNDEAD: u64 = 1u64 << 10u64
+/// Weapon trait bit: `backstab_damage_bonus` (3.0x within 30 deg behind target).
+pub const TRAIT_BONUS_BACKSTAB: u64 = 1u64 << 11u64
+/// Weapon trait bit: `damage_absorb` (25% incoming melee damage to durability).
+pub const TRAIT_DAMAGE_ABSORB: u64 = 1u64 << 12u64
+/// Weapon trait bit: `reach_1` (6.0 - 5.0 = +1.0 entity interaction range).
+pub const TRAIT_REACH_1: u64 = 1u64 << 13u64
+/// Weapon trait bit: `reach_2` (7.0 - 5.0 = +2.0 entity interaction range).
+pub const TRAIT_REACH_2: u64 = 1u64 << 14u64
+/// Weapon trait bit: `sweep_1` (vanilla 1.0 sweep, compatible with Sweeping Edge).
+pub const TRAIT_SWEEP_1: u64 = 1u64 << 15u64
+/// Weapon trait bit: `sweep_2` (50% sweep damage).
+pub const TRAIT_SWEEP_2: u64 = 1u64 << 16u64
+/// Weapon trait bit: `sweep_3` (100% sweep damage).
+pub const TRAIT_SWEEP_3: u64 = 1u64 << 17u64
+/// Weapon trait bit: `extra_knockback` (+1.0 attack knockback).
+pub const TRAIT_KNOCKBACK: u64 = 1u64 << 18u64
+/// Weapon trait bit: `nauseous_blow` (Nausea II 10s vs helmetless target).
+pub const TRAIT_NAUSEA: u64 = 1u64 << 19u64
+/// Weapon trait bit: `armour_piercing` (50% ignores armor).
+pub const TRAIT_ARMOUR_PIERCING: u64 = 1u64 << 20u64
+/// Weapon trait bit: `shield_breach` (disables shields).
+pub const TRAIT_SHIELD_BREACH: u64 = 1u64 << 21u64
+/// Weapon trait bit: `versatile_pickaxe`.
+pub const TRAIT_VERSATILE_PICKAXE: u64 = 1u64 << 22u64
+/// Weapon trait bit: `versatile_axe`.
+pub const TRAIT_VERSATILE_AXE: u64 = 1u64 << 23u64
+/// Weapon trait bit: `versatile_shovel`.
+pub const TRAIT_VERSATILE_SHOVEL: u64 = 1u64 << 24u64
+/// Weapon trait bit: `quick_strike` (14-tick hurt resistance).
+pub const TRAIT_QUICK_STRIKE: u64 = 1u64 << 25u64
+/// Weapon trait bit: `fireproof` (netherite).
+pub const TRAIT_FIREPROOF: u64 = 1u64 << 26u64
+/// Weapon trait bit: `lightweight_1` (+10% speed).
+pub const TRAIT_LIGHTWEIGHT_1: u64 = 1u64 << 27u64
+/// Weapon trait bit: `lightweight_2` (+20% speed, aluminum).
+pub const TRAIT_LIGHTWEIGHT_2: u64 = 1u64 << 28u64
+/// Weapon trait bit: `lightweight_3` (+30% speed).
+pub const TRAIT_LIGHTWEIGHT_3: u64 = 1u64 << 29u64
+/// Weapon trait bit: `heavy_1` (-10% speed).
+pub const TRAIT_HEAVY_1: u64 = 1u64 << 30u64
+/// Weapon trait bit: `heavy_2` (-20% speed, lead).
+pub const TRAIT_HEAVY_2: u64 = 1u64 << 31u64
+/// Weapon trait bit: `heavy_3` (-30% speed).
+pub const TRAIT_HEAVY_3: u64 = 1u64 << 32u64
+/// Weapon trait bit: `decapitate` (25% skull drop on player kill).
+pub const TRAIT_DECAPITATE: u64 = 1u64 << 33u64
+/// Weapon trait bit: `harvester` (3x3 mature crop harvest).
+pub const TRAIT_HARVESTER: u64 = 1u64 << 34u64
+/// Weapon trait bit: `hammer_slam` (3x3x3 AoE slam on block right-click).
+pub const TRAIT_HAMMER_SLAM: u64 = 1u64 << 35u64
+/// Total defined weapon trait count (`36`).
+pub const TRAIT_COUNT: u64 = 36u64
+
+/// Material index constants (`0..=18`).
+pub const MAT_WOOD: u8 = 0u8
+/// Material index: stone.
+pub const MAT_STONE: u8 = 1u8
+/// Material index: leather.
+pub const MAT_LEATHER: u8 = 2u8
+/// Material index: copper.
+pub const MAT_COPPER: u8 = 3u8
+/// Material index: iron.
+pub const MAT_IRON: u8 = 4u8
+/// Material index: gold.
+pub const MAT_GOLD: u8 = 5u8
+/// Material index: diamond.
+pub const MAT_DIAMOND: u8 = 6u8
+/// Material index: netherite.
+pub const MAT_NETHERITE: u8 = 7u8
+/// Material index: tin.
+pub const MAT_TIN: u8 = 8u8
+/// Material index: bronze.
+pub const MAT_BRONZE: u8 = 9u8
+/// Material index: steel.
+pub const MAT_STEEL: u8 = 10u8
+/// Material index: silver.
+pub const MAT_SILVER: u8 = 11u8
+/// Material index: electrum.
+pub const MAT_ELECTRUM: u8 = 12u8
+/// Material index: lead.
+pub const MAT_LEAD: u8 = 13u8
+/// Material index: nickel.
+pub const MAT_NICKEL: u8 = 14u8
+/// Material index: invar.
+pub const MAT_INVAR: u8 = 15u8
+/// Material index: constantan.
+pub const MAT_CONSTANTAN: u8 = 16u8
+/// Material index: platinum.
+pub const MAT_PLATINUM: u8 = 17u8
+/// Material index: aluminum.
+pub const MAT_ALUMINUM: u8 = 18u8
+/// Total material count (`19`).
+pub const MAT_COUNT: u64 = 19u64
+
+/// Weapon material tier specification matching upstream `WeaponMaterial` and `APIConstants`.
+pub struct MaterialSpec {
+    /// Material index (`MAT_*`).
+    pub id: u8
+    /// Item ID prefix (for example `"wooden"`, `"golden"`, `"iron"`).
+    pub prefix: str
+    /// Repair tag ID with leading `#` (for example `"#c:ingots/iron"`).
+    pub repair_tag: str
+    /// Base durability in uses.
+    pub durability: u32
+    /// Tool mining speed.
+    pub speed: f32
+    /// Material attack damage bonus (`Tier.getAttackDamageBonus`).
+    pub base_damage: f32
+    /// Enchantability value.
+    pub enchantability: u16
+    /// Harvest tier (`0` wood/gold, `1` stone, `2` iron, `3` diamond, `4` netherite).
+    pub harvest_tier: u8
+    /// True for the 11 modded-metal tiers (placed in `modded` tab, gated on `#c:ingots/*`).
+    pub modded: bool
+    /// True when fireproof (netherite).
+    pub fireproof: bool
+    /// Material bonus trait bitmask (`TRAIT_*`).
+    pub traits: u64
+}
+
+/// Returns the `MaterialSpec` for `id` (`0..19`, clamped to wood on out-of-range).
+pub fn material_spec(id: u8) -> MaterialSpec {
+    match id {
+        0u8 => MaterialSpec { id: 0u8, prefix: "wooden", repair_tag: "#minecraft:planks", durability: 59u32, speed: 2.0f32, base_damage: 0.0f32, enchantability: 15u16, harvest_tier: 0u8, modded: false, fireproof: false, traits: 0u64 },
+        1u8 => MaterialSpec { id: 1u8, prefix: "stone", repair_tag: "#c:cobblestones", durability: 131u32, speed: 4.0f32, base_damage: 1.0f32, enchantability: 5u16, harvest_tier: 1u8, modded: false, fireproof: false, traits: 0u64 },
+        2u8 => MaterialSpec { id: 2u8, prefix: "leather", repair_tag: "#c:leathers", durability: 128u32, speed: 2.0f32, base_damage: 0.0f32, enchantability: 5u16, harvest_tier: 0u8, modded: false, fireproof: false, traits: 0u64 },
+        3u8 => MaterialSpec { id: 3u8, prefix: "copper", repair_tag: "#c:ingots/copper", durability: 200u32, speed: 5.0f32, base_damage: 1.5f32, enchantability: 8u16, harvest_tier: 1u8, modded: false, fireproof: false, traits: 0u64 },
+        4u8 => MaterialSpec { id: 4u8, prefix: "iron", repair_tag: "#c:ingots/iron", durability: 250u32, speed: 6.0f32, base_damage: 2.0f32, enchantability: 14u16, harvest_tier: 2u8, modded: false, fireproof: false, traits: 0u64 },
+        5u8 => MaterialSpec { id: 5u8, prefix: "golden", repair_tag: "#c:ingots/gold", durability: 32u32, speed: 12.0f32, base_damage: 0.0f32, enchantability: 22u16, harvest_tier: 0u8, modded: false, fireproof: false, traits: 0u64 },
+        6u8 => MaterialSpec { id: 6u8, prefix: "diamond", repair_tag: "#c:gems/diamond", durability: 1561u32, speed: 8.0f32, base_damage: 3.0f32, enchantability: 10u16, harvest_tier: 3u8, modded: false, fireproof: false, traits: 0u64 },
+        7u8 => MaterialSpec { id: 7u8, prefix: "netherite", repair_tag: "#c:ingots/netherite", durability: 2031u32, speed: 9.0f32, base_damage: 4.0f32, enchantability: 15u16, harvest_tier: 4u8, modded: false, fireproof: true, traits: TRAIT_FIREPROOF },
+        8u8 => MaterialSpec { id: 8u8, prefix: "tin", repair_tag: "#c:ingots/tin", durability: 180u32, speed: 5.25f32, base_damage: 1.75f32, enchantability: 6u16, harvest_tier: 1u8, modded: true, fireproof: false, traits: 0u64 },
+        9u8 => MaterialSpec { id: 9u8, prefix: "bronze", repair_tag: "#c:ingots/bronze", durability: 320u32, speed: 5.75f32, base_damage: 2.0f32, enchantability: 12u16, harvest_tier: 2u8, modded: true, fireproof: false, traits: 0u64 },
+        10u8 => MaterialSpec { id: 10u8, prefix: "steel", repair_tag: "#c:ingots/steel", durability: 480u32, speed: 6.5f32, base_damage: 2.5f32, enchantability: 14u16, harvest_tier: 2u8, modded: true, fireproof: false, traits: 0u64 },
+        11u8 => MaterialSpec { id: 11u8, prefix: "silver", repair_tag: "#c:ingots/silver", durability: 48u32, speed: 5.0f32, base_damage: 1.5f32, enchantability: 16u16, harvest_tier: 1u8, modded: true, fireproof: false, traits: TRAIT_BONUS_UNDEAD },
+        12u8 => MaterialSpec { id: 12u8, prefix: "electrum", repair_tag: "#c:ingots/electrum", durability: 180u32, speed: 3.5f32, base_damage: 2.0f32, enchantability: 8u16, harvest_tier: 1u8, modded: true, fireproof: false, traits: 0u64 },
+        13u8 => MaterialSpec { id: 13u8, prefix: "lead", repair_tag: "#c:ingots/lead", durability: 240u32, speed: 4.5f32, base_damage: 2.0f32, enchantability: 5u16, harvest_tier: 1u8, modded: true, fireproof: false, traits: TRAIT_HEAVY_2 },
+        14u8 => MaterialSpec { id: 14u8, prefix: "nickel", repair_tag: "#c:ingots/nickel", durability: 200u32, speed: 4.5f32, base_damage: 2.0f32, enchantability: 6u16, harvest_tier: 1u8, modded: true, fireproof: false, traits: 0u64 },
+        15u8 => MaterialSpec { id: 15u8, prefix: "invar", repair_tag: "#c:ingots/invar", durability: 440u32, speed: 6.0f32, base_damage: 2.25f32, enchantability: 12u16, harvest_tier: 2u8, modded: true, fireproof: false, traits: 0u64 },
+        16u8 => MaterialSpec { id: 16u8, prefix: "constantan", repair_tag: "#c:ingots/constantan", durability: 300u32, speed: 5.5f32, base_damage: 2.25f32, enchantability: 7u16, harvest_tier: 2u8, modded: true, fireproof: false, traits: 0u64 },
+        17u8 => MaterialSpec { id: 17u8, prefix: "platinum", repair_tag: "#c:ingots/platinum", durability: 1024u32, speed: 4.0f32, base_damage: 3.5f32, enchantability: 18u16, harvest_tier: 3u8, modded: true, fireproof: false, traits: 0u64 },
+        18u8 => MaterialSpec { id: 18u8, prefix: "aluminum", repair_tag: "#spartanweaponry:ingots/aluminum", durability: 400u32, speed: 5.0f32, base_damage: 2.125f32, enchantability: 7u16, harvest_tier: 2u8, modded: true, fireproof: false, traits: TRAIT_LIGHTWEIGHT_2 },
+        _ => MaterialSpec { id: 0u8, prefix: "wooden", repair_tag: "#minecraft:planks", durability: 59u32, speed: 2.0f32, base_damage: 0.0f32, enchantability: 15u16, harvest_tier: 0u8, modded: false, fireproof: false, traits: 0u64 },
+    }
+}
+
+/// Returns the material bonus trait mask without allocating.
+@budget(max_heap_allocs: 0)
+pub fn material_traits(id: u8) -> u64 {
+    match id {
+        7u8 => TRAIT_FIREPROOF,
+        11u8 => TRAIT_BONUS_UNDEAD,
+        13u8 => TRAIT_HEAVY_2,
+        18u8 => TRAIT_LIGHTWEIGHT_2,
+        _ => 0u64,
+    }
+}
+
+/// Returns the 18 melee/throwing material IDs in upstream creative-tab order.
+@budget(max_heap_allocs: 0)
+pub fn melee_material_ids() -> [u8; 18] {
+    [
+        MAT_WOOD, MAT_STONE, MAT_COPPER, MAT_IRON, MAT_GOLD, MAT_DIAMOND, MAT_NETHERITE,
+        MAT_TIN, MAT_BRONZE, MAT_STEEL, MAT_SILVER, MAT_ELECTRUM, MAT_LEAD,
+        MAT_NICKEL, MAT_INVAR, MAT_CONSTANTAN, MAT_PLATINUM, MAT_ALUMINUM,
+    ]
+}
+
+/// Returns the 18 ranged material IDs in upstream creative-tab order (leather replaces stone).
+@budget(max_heap_allocs: 0)
+pub fn ranged_material_ids() -> [u8; 18] {
+    [
+        MAT_WOOD, MAT_LEATHER, MAT_COPPER, MAT_IRON, MAT_GOLD, MAT_DIAMOND, MAT_NETHERITE,
+        MAT_TIN, MAT_BRONZE, MAT_STEEL, MAT_SILVER, MAT_ELECTRUM, MAT_LEAD,
+        MAT_NICKEL, MAT_INVAR, MAT_CONSTANTAN, MAT_PLATINUM, MAT_ALUMINUM,
+    ]
+}
+
+/// Weapon family discriminant.
+pub const WTYPE_MELEE: u8 = 0u8
+/// Weapon family: ranged (longbow / heavy crossbow).
+pub const WTYPE_RANGED: u8 = 1u8
+/// Weapon family: throwing (knife / tomahawk / javelin / boomerang).
+pub const WTYPE_THROWING: u8 = 2u8
+
+/// Archetype indices (`0..=25`).
+pub const ARCH_DAGGER: u8 = 0u8
+/// Archetype: parrying dagger.
+pub const ARCH_PARRYING_DAGGER: u8 = 1u8
+/// Archetype: longsword.
+pub const ARCH_LONGSWORD: u8 = 2u8
+/// Archetype: katana.
+pub const ARCH_KATANA: u8 = 3u8
+/// Archetype: saber.
+pub const ARCH_SABER: u8 = 4u8
+/// Archetype: rapier.
+pub const ARCH_RAPIER: u8 = 5u8
+/// Archetype: greatsword.
+pub const ARCH_GREATSWORD: u8 = 6u8
+/// Archetype: club (wooden / studded).
+pub const ARCH_CLUB: u8 = 7u8
+/// Archetype: cestus (leather / studded).
+pub const ARCH_CESTUS: u8 = 8u8
+/// Archetype: battle hammer.
+pub const ARCH_BATTLE_HAMMER: u8 = 9u8
+/// Archetype: warhammer.
+pub const ARCH_WARHAMMER: u8 = 10u8
+/// Archetype: spear.
+pub const ARCH_SPEAR: u8 = 11u8
+/// Archetype: halberd.
+pub const ARCH_HALBERD: u8 = 12u8
+/// Archetype: pike.
+pub const ARCH_PIKE: u8 = 13u8
+/// Archetype: lance.
+pub const ARCH_LANCE: u8 = 14u8
+/// Archetype: longbow.
+pub const ARCH_LONGBOW: u8 = 15u8
+/// Archetype: heavy crossbow.
+pub const ARCH_HEAVY_CROSSBOW: u8 = 16u8
+/// Archetype: throwing knife.
+pub const ARCH_THROWING_KNIFE: u8 = 17u8
+/// Archetype: tomahawk.
+pub const ARCH_TOMAHAWK: u8 = 18u8
+/// Archetype: javelin.
+pub const ARCH_JAVELIN: u8 = 19u8
+/// Archetype: boomerang.
+pub const ARCH_BOOMERANG: u8 = 20u8
+/// Archetype: battleaxe.
+pub const ARCH_BATTLEAXE: u8 = 21u8
+/// Archetype: flanged mace.
+pub const ARCH_FLANGED_MACE: u8 = 22u8
+/// Archetype: glaive.
+pub const ARCH_GLAIVE: u8 = 23u8
+/// Archetype: quarterstaff.
+pub const ARCH_QUARTERSTAFF: u8 = 24u8
+/// Archetype: scythe.
+pub const ARCH_SCYTHE: u8 = 25u8
+/// Total weapon archetype count (`26`).
+pub const ARCH_COUNT: u64 = 26u64
+
+/// Weapon archetype specification matching upstream `Defaults` and `WeaponArchetype`.
+pub struct ArchetypeSpec {
+    /// Archetype index (`ARCH_*`).
+    pub id: u8
+    /// Item ID suffix (for example `"longsword"`).
+    pub suffix: str
+    /// Weapon family (`WTYPE_*`).
+    pub wtype: u8
+    /// Base attack damage before material scaling.
+    pub base_damage: f32
+    /// Material damage multiplier.
+    pub damage_mult: f32
+    /// Total attack speed (attacks per second; subtract `4.0` for attribute delta).
+    pub speed: f32
+    /// True when bladed (fast cobweb cutting).
+    pub bladed: bool
+    /// True when accepted by `#spartanweaponry:oilable_weapons`.
+    pub oilable: bool
+    /// Base ammo capacity for throwing weapons (`0` otherwise).
+    pub max_ammo: u16
+    /// Base charge ticks for throwing weapons (`0` otherwise).
+    pub charge_ticks: u16
+    /// Base throw velocity for throwing weapons (`0.0` otherwise).
+    pub throw_velocity: f32
+    /// Archetype trait bitmask (`TRAIT_*`).
+    pub traits: u64
+}
+
+/// Returns the `ArchetypeSpec` for `id` (`0..26`).
+pub fn archetype_spec(id: u8) -> ArchetypeSpec {
+    match id {
+        0u8 => ArchetypeSpec { id: 0u8, suffix: "dagger", wtype: WTYPE_MELEE, base_damage: 2.5f32, damage_mult: 1.0f32, speed: 2.5f32, bladed: true, oilable: true, max_ammo: 0u16, charge_ticks: 0u16, throw_velocity: 0.0f32, traits: TRAIT_THROWABLE | TRAIT_BONUS_BACKSTAB },
+        1u8 => ArchetypeSpec { id: 1u8, suffix: "parrying_dagger", wtype: WTYPE_MELEE, base_damage: 2.5f32, damage_mult: 1.0f32, speed: 2.5f32, bladed: true, oilable: true, max_ammo: 0u16, charge_ticks: 0u16, throw_velocity: 0.0f32, traits: TRAIT_BLOCK_MELEE },
+        2u8 => ArchetypeSpec { id: 2u8, suffix: "longsword", wtype: WTYPE_MELEE, base_damage: 4.5f32, damage_mult: 1.5f32, speed: 1.4f32, bladed: true, oilable: true, max_ammo: 0u16, charge_ticks: 0u16, throw_velocity: 0.0f32, traits: TRAIT_TWO_HANDED_1 | TRAIT_SWEEP_1 },
+        3u8 => ArchetypeSpec { id: 3u8, suffix: "katana", wtype: WTYPE_MELEE, base_damage: 3.5f32, damage_mult: 0.5f32, speed: 2.0f32, bladed: true, oilable: true, max_ammo: 0u16, charge_ticks: 0u16, throw_velocity: 0.0f32, traits: TRAIT_TWO_HANDED_1 | TRAIT_BONUS_CHEST | TRAIT_SWEEP_1 },
+        4u8 => ArchetypeSpec { id: 4u8, suffix: "saber", wtype: WTYPE_MELEE, base_damage: 3.5f32, damage_mult: 0.5f32, speed: 1.6f32, bladed: true, oilable: true, max_ammo: 0u16, charge_ticks: 0u16, throw_velocity: 0.0f32, traits: TRAIT_DAMAGE_ABSORB | TRAIT_BONUS_CHEST | TRAIT_SWEEP_1 },
+        5u8 => ArchetypeSpec { id: 5u8, suffix: "rapier", wtype: WTYPE_MELEE, base_damage: 2.0f32, damage_mult: 0.5f32, speed: 2.4f32, bladed: true, oilable: true, max_ammo: 0u16, charge_ticks: 0u16, throw_velocity: 0.0f32, traits: TRAIT_DAMAGE_ABSORB | TRAIT_BONUS_UNARMOURED },
+        6u8 => ArchetypeSpec { id: 6u8, suffix: "greatsword", wtype: WTYPE_MELEE, base_damage: 4.0f32, damage_mult: 1.5f32, speed: 1.4f32, bladed: true, oilable: true, max_ammo: 0u16, charge_ticks: 0u16, throw_velocity: 0.0f32, traits: TRAIT_TWO_HANDED_2 | TRAIT_REACH_1 | TRAIT_SWEEP_3 },
+        7u8 => ArchetypeSpec { id: 7u8, suffix: "club", wtype: WTYPE_MELEE, base_damage: 4.0f32, damage_mult: 1.0f32, speed: 1.3f32, bladed: false, oilable: true, max_ammo: 0u16, charge_ticks: 0u16, throw_velocity: 0.0f32, traits: TRAIT_NAUSEA },
+        8u8 => ArchetypeSpec { id: 8u8, suffix: "cestus", wtype: WTYPE_MELEE, base_damage: 2.0f32, damage_mult: 0.5f32, speed: 3.5f32, bladed: false, oilable: false, max_ammo: 0u16, charge_ticks: 0u16, throw_velocity: 0.0f32, traits: TRAIT_QUICK_STRIKE },
+        9u8 => ArchetypeSpec { id: 9u8, suffix: "battle_hammer", wtype: WTYPE_MELEE, base_damage: 5.0f32, damage_mult: 2.0f32, speed: 0.8f32, bladed: false, oilable: true, max_ammo: 0u16, charge_ticks: 0u16, throw_velocity: 0.0f32, traits: TRAIT_KNOCKBACK | TRAIT_NAUSEA | TRAIT_HAMMER_SLAM },
+        10u8 => ArchetypeSpec { id: 10u8, suffix: "warhammer", wtype: WTYPE_MELEE, base_damage: 4.0f32, damage_mult: 1.5f32, speed: 1.1f32, bladed: false, oilable: true, max_ammo: 0u16, charge_ticks: 0u16, throw_velocity: 0.0f32, traits: TRAIT_TWO_HANDED_1 | TRAIT_ARMOUR_PIERCING },
+        11u8 => ArchetypeSpec { id: 11u8, suffix: "spear", wtype: WTYPE_MELEE, base_damage: 5.5f32, damage_mult: 0.5f32, speed: 1.4f32, bladed: false, oilable: true, max_ammo: 0u16, charge_ticks: 0u16, throw_velocity: 0.0f32, traits: TRAIT_REACH_1 },
+        12u8 => ArchetypeSpec { id: 12u8, suffix: "halberd", wtype: WTYPE_MELEE, base_damage: 5.0f32, damage_mult: 1.5f32, speed: 1.2f32, bladed: false, oilable: true, max_ammo: 0u16, charge_ticks: 0u16, throw_velocity: 0.0f32, traits: TRAIT_TWO_HANDED_2 | TRAIT_REACH_1 | TRAIT_SHIELD_BREACH },
+        13u8 => ArchetypeSpec { id: 13u8, suffix: "pike", wtype: WTYPE_MELEE, base_damage: 4.0f32, damage_mult: 1.0f32, speed: 1.4f32, bladed: false, oilable: true, max_ammo: 0u16, charge_ticks: 0u16, throw_velocity: 0.0f32, traits: TRAIT_TWO_HANDED_1 | TRAIT_REACH_2 },
+        14u8 => ArchetypeSpec { id: 14u8, suffix: "lance", wtype: WTYPE_MELEE, base_damage: 4.0f32, damage_mult: 1.0f32, speed: 1.0f32, bladed: false, oilable: true, max_ammo: 0u16, charge_ticks: 0u16, throw_velocity: 0.0f32, traits: TRAIT_REACH_1 | TRAIT_BONUS_RIDING | TRAIT_SWEEP_1 },
+        15u8 => ArchetypeSpec { id: 15u8, suffix: "longbow", wtype: WTYPE_RANGED, base_damage: 0.0f32, damage_mult: 0.0f32, speed: 0.0f32, bladed: false, oilable: false, max_ammo: 0u16, charge_ticks: 25u16, throw_velocity: 1.25f32, traits: 0u64 },
+        16u8 => ArchetypeSpec { id: 16u8, suffix: "heavy_crossbow", wtype: WTYPE_RANGED, base_damage: 0.0f32, damage_mult: 0.0f32, speed: 0.0f32, bladed: false, oilable: false, max_ammo: 0u16, charge_ticks: 25u16, throw_velocity: 3.15f32, traits: 0u64 },
+        17u8 => ArchetypeSpec { id: 17u8, suffix: "throwing_knife", wtype: WTYPE_THROWING, base_damage: 1.5f32, damage_mult: 1.0f32, speed: 2.5f32, bladed: true, oilable: false, max_ammo: 16u16, charge_ticks: 5u16, throw_velocity: 2.0f32, traits: TRAIT_BONUS_THROWN_1 },
+        18u8 => ArchetypeSpec { id: 18u8, suffix: "tomahawk", wtype: WTYPE_THROWING, base_damage: 2.0f32, damage_mult: 1.5f32, speed: 0.9f32, bladed: false, oilable: false, max_ammo: 8u16, charge_ticks: 8u16, throw_velocity: 1.75f32, traits: TRAIT_BONUS_THROWN_1 },
+        19u8 => ArchetypeSpec { id: 19u8, suffix: "javelin", wtype: WTYPE_THROWING, base_damage: 1.5f32, damage_mult: 1.0f32, speed: 1.2f32, bladed: false, oilable: false, max_ammo: 4u16, charge_ticks: 10u16, throw_velocity: 2.4f32, traits: TRAIT_BONUS_THROWN_2 },
+        20u8 => ArchetypeSpec { id: 20u8, suffix: "boomerang", wtype: WTYPE_THROWING, base_damage: 4.0f32, damage_mult: 1.0f32, speed: 2.0f32, bladed: false, oilable: false, max_ammo: 1u16, charge_ticks: 5u16, throw_velocity: 2.0f32, traits: 0u64 },
+        21u8 => ArchetypeSpec { id: 21u8, suffix: "battleaxe", wtype: WTYPE_MELEE, base_damage: 4.0f32, damage_mult: 2.0f32, speed: 1.0f32, bladed: false, oilable: true, max_ammo: 0u16, charge_ticks: 0u16, throw_velocity: 0.0f32, traits: TRAIT_TWO_HANDED_1 | TRAIT_VERSATILE_AXE },
+        22u8 => ArchetypeSpec { id: 22u8, suffix: "flanged_mace", wtype: WTYPE_MELEE, base_damage: 3.0f32, damage_mult: 1.5f32, speed: 1.2f32, bladed: false, oilable: true, max_ammo: 0u16, charge_ticks: 0u16, throw_velocity: 0.0f32, traits: TRAIT_BONUS_UNDEAD },
+        23u8 => ArchetypeSpec { id: 23u8, suffix: "glaive", wtype: WTYPE_MELEE, base_damage: 4.0f32, damage_mult: 1.5f32, speed: 1.0f32, bladed: true, oilable: true, max_ammo: 0u16, charge_ticks: 0u16, throw_velocity: 0.0f32, traits: TRAIT_TWO_HANDED_1 | TRAIT_REACH_1 | TRAIT_SWEEP_2 },
+        24u8 => ArchetypeSpec { id: 24u8, suffix: "quarterstaff", wtype: WTYPE_MELEE, base_damage: 3.0f32, damage_mult: 1.5f32, speed: 1.4f32, bladed: false, oilable: true, max_ammo: 0u16, charge_ticks: 0u16, throw_velocity: 0.0f32, traits: TRAIT_TWO_HANDED_1 | TRAIT_SWEEP_2 },
+        _ => ArchetypeSpec { id: 25u8, suffix: "scythe", wtype: WTYPE_MELEE, base_damage: 5.0f32, damage_mult: 1.0f32, speed: 1.0f32, bladed: false, oilable: true, max_ammo: 0u16, charge_ticks: 0u16, throw_velocity: 0.0f32, traits: TRAIT_BONUS_HEAD | TRAIT_DECAPITATE },
+    }
+}
+
+/// Returns the combined archetype + material trait mask filtered by weapon type, without allocating.
+@budget(max_heap_allocs: 0)
+pub fn combined_weapon_traits(arch_id: u8, mat_id: u8) -> u64 {
+    let at: u64 = match arch_id {
+        0u8 => TRAIT_THROWABLE | TRAIT_BONUS_BACKSTAB,
+        1u8 => TRAIT_BLOCK_MELEE,
+        2u8 => TRAIT_TWO_HANDED_1 | TRAIT_SWEEP_1,
+        3u8 => TRAIT_TWO_HANDED_1 | TRAIT_BONUS_CHEST | TRAIT_SWEEP_1,
+        4u8 => TRAIT_DAMAGE_ABSORB | TRAIT_BONUS_CHEST | TRAIT_SWEEP_1,
+        5u8 => TRAIT_DAMAGE_ABSORB | TRAIT_BONUS_UNARMOURED,
+        6u8 => TRAIT_TWO_HANDED_2 | TRAIT_REACH_1 | TRAIT_SWEEP_3,
+        7u8 => TRAIT_NAUSEA,
+        8u8 => TRAIT_QUICK_STRIKE,
+        9u8 => TRAIT_KNOCKBACK | TRAIT_NAUSEA | TRAIT_HAMMER_SLAM,
+        10u8 => TRAIT_TWO_HANDED_1 | TRAIT_ARMOUR_PIERCING,
+        11u8 => TRAIT_REACH_1,
+        12u8 => TRAIT_TWO_HANDED_2 | TRAIT_REACH_1 | TRAIT_SHIELD_BREACH,
+        13u8 => TRAIT_TWO_HANDED_1 | TRAIT_REACH_2,
+        14u8 => TRAIT_REACH_1 | TRAIT_BONUS_RIDING | TRAIT_SWEEP_1,
+        17u8 => TRAIT_BONUS_THROWN_1,
+        18u8 => TRAIT_BONUS_THROWN_1,
+        19u8 => TRAIT_BONUS_THROWN_2,
+        21u8 => TRAIT_TWO_HANDED_1 | TRAIT_VERSATILE_AXE,
+        22u8 => TRAIT_BONUS_UNDEAD,
+        23u8 => TRAIT_TWO_HANDED_1 | TRAIT_REACH_1 | TRAIT_SWEEP_2,
+        24u8 => TRAIT_TWO_HANDED_1 | TRAIT_SWEEP_2,
+        25u8 => TRAIT_BONUS_HEAD | TRAIT_DECAPITATE,
+        _ => 0u64,
+    }
+    let mt: u64 = material_traits(mat_id)
+    // Ranged weapons only keep universal/ranged material traits (fireproof, lightweight, heavy), not undead melee/throwing bonus.
+    if arch_id == ARCH_LONGBOW || arch_id == ARCH_HEAVY_CROSSBOW {
+        return at | (mt & (TRAIT_FIREPROOF | TRAIT_LIGHTWEIGHT_1 | TRAIT_LIGHTWEIGHT_2 | TRAIT_LIGHTWEIGHT_3 | TRAIT_HEAVY_1 | TRAIT_HEAVY_2 | TRAIT_HEAVY_3))
+    }
+    at | mt
+}
+
+/// Returns the 24 tiered archetype IDs (excluding `club` and `cestus`) in creative-tab order.
+@budget(max_heap_allocs: 0)
+pub fn tiered_archetype_ids() -> [u8; 24] {
+    [
+        ARCH_DAGGER, ARCH_PARRYING_DAGGER, ARCH_LONGSWORD, ARCH_KATANA, ARCH_SABER, ARCH_RAPIER, ARCH_GREATSWORD,
+        ARCH_BATTLE_HAMMER, ARCH_WARHAMMER, ARCH_SPEAR, ARCH_HALBERD, ARCH_PIKE, ARCH_LANCE,
+        ARCH_LONGBOW, ARCH_HEAVY_CROSSBOW,
+        ARCH_THROWING_KNIFE, ARCH_TOMAHAWK, ARCH_JAVELIN, ARCH_BOOMERANG,
+        ARCH_BATTLEAXE, ARCH_FLANGED_MACE, ARCH_GLAIVE, ARCH_QUARTERSTAFF, ARCH_SCYTHE,
+    ]
+}
+
+/// Oil effect IDs (`0..=18`).
+pub const OIL_NONE: u8 = 0u8
+/// Oil: undead (Hallowed Oil).
+pub const OIL_UNDEAD: u8 = 1u8
+/// Oil: undead_strong.
+pub const OIL_UNDEAD_STRONG: u8 = 2u8
+/// Oil: arthropod.
+pub const OIL_ARTHROPOD: u8 = 3u8
+/// Oil: arthropod_strong.
+pub const OIL_ARTHROPOD_STRONG: u8 = 4u8
+/// Oil: cryotic.
+pub const OIL_CRYOTIC: u8 = 5u8
+/// Oil: cryotic_strong.
+pub const OIL_CRYOTIC_STRONG: u8 = 6u8
+/// Oil: necrotic.
+pub const OIL_NECROTIC: u8 = 7u8
+/// Oil: necrotic_strong.
+pub const OIL_NECROTIC_STRONG: u8 = 8u8
+/// Oil: creeper.
+pub const OIL_CREEPER: u8 = 9u8
+/// Oil: creeper_strong.
+pub const OIL_CREEPER_STRONG: u8 = 10u8
+/// Oil: aquatic.
+pub const OIL_AQUATIC: u8 = 11u8
+/// Oil: aquatic_strong.
+pub const OIL_AQUATIC_STRONG: u8 = 12u8
+/// Oil: ender.
+pub const OIL_ENDER: u8 = 13u8
+/// Oil: ender_strong.
+pub const OIL_ENDER_STRONG: u8 = 14u8
+/// Oil: wither.
+pub const OIL_WITHER: u8 = 15u8
+/// Oil: wither_long.
+pub const OIL_WITHER_LONG: u8 = 16u8
+/// Oil: wither_strong.
+pub const OIL_WITHER_STRONG: u8 = 17u8
+/// Oil: potion-based oil.
+pub const OIL_POTION: u8 = 18u8
+/// Total oil effect count (`19`).
+pub const OIL_COUNT: u64 = 19u64
+
+/// Oil target predicate discriminant.
+pub const OIL_PRED_NONE: u8 = 0u8
+/// Target predicate: `#minecraft:undead`.
+pub const OIL_PRED_UNDEAD: u8 = 1u8
+/// Target predicate: `#minecraft:arthropod`.
+pub const OIL_PRED_ARTHROPOD: u8 = 2u8
+/// Target predicate: `#minecraft:freeze_hurts_extra_types`.
+pub const OIL_PRED_CRYOTIC: u8 = 3u8
+/// Target predicate: `#c:humanoids`.
+pub const OIL_PRED_NECROTIC: u8 = 4u8
+/// Target predicate: `#c:creepers`.
+pub const OIL_PRED_CREEPER: u8 = 5u8
+/// Target predicate: `#minecraft:aquatic`.
+pub const OIL_PRED_AQUATIC: u8 = 6u8
+/// Target predicate: `#c:ender`.
+pub const OIL_PRED_ENDER: u8 = 7u8
+
+/// Oil effect specification matching upstream `OilEffects`.
+pub struct OilSpec {
+    /// Oil ID (`OIL_*`).
+    pub id: u8
+    /// Registry path (for example `"undead_strong"`).
+    pub key: str
+    /// Base tooltip family name (for example `"undead"`).
+    pub family: str
+    /// Fallback English display name.
+    pub fallback_name: str
+    /// 24-bit RGB tint color.
+    pub rgb: u32
+    /// True for potent (+40% default) oils.
+    pub strong: bool
+    /// True for sustained (30 uses default) oils.
+    pub sustained: bool
+    /// Target predicate (`OIL_PRED_*`).
+    pub pred: u8
+    /// Optional inflicted mob effect ID (`""` when none).
+    pub mob_effect: str
+    /// Inflicted mob effect duration in ticks.
+    pub effect_ticks: i32
+    /// Inflicted mob effect amplifier (0-based).
+    pub effect_amp: u8
+}
+
+/// Returns the `OilSpec` for `id` (`0..19`).
+pub fn oil_spec(id: u8) -> OilSpec {
+    match id {
+        1u8 => OilSpec { id: 1u8, key: "undead", family: "undead", fallback_name: "Hallowed Oil", rgb: 0xFFE600u32, strong: false, sustained: false, pred: OIL_PRED_UNDEAD, mob_effect: "", effect_ticks: 0i32, effect_amp: 0u8 },
+        2u8 => OilSpec { id: 2u8, key: "undead_strong", family: "undead", fallback_name: "Potent Hallowed Oil", rgb: 0xFFE600u32, strong: true, sustained: false, pred: OIL_PRED_UNDEAD, mob_effect: "", effect_ticks: 0i32, effect_amp: 0u8 },
+        3u8 => OilSpec { id: 3u8, key: "arthropod", family: "arthropod", fallback_name: "Arthropod Oil", rgb: 0x804000u32, strong: false, sustained: false, pred: OIL_PRED_ARTHROPOD, mob_effect: "", effect_ticks: 0i32, effect_amp: 0u8 },
+        4u8 => OilSpec { id: 4u8, key: "arthropod_strong", family: "arthropod", fallback_name: "Potent Arthropod Oil", rgb: 0x804000u32, strong: true, sustained: false, pred: OIL_PRED_ARTHROPOD, mob_effect: "", effect_ticks: 0i32, effect_amp: 0u8 },
+        5u8 => OilSpec { id: 5u8, key: "cryotic", family: "cryotic", fallback_name: "Cryotic Oil", rgb: 0x80A0FFu32, strong: false, sustained: false, pred: OIL_PRED_CRYOTIC, mob_effect: "", effect_ticks: 0i32, effect_amp: 0u8 },
+        6u8 => OilSpec { id: 6u8, key: "cryotic_strong", family: "cryotic", fallback_name: "Potent Cryotic Oil", rgb: 0x80A0FFu32, strong: true, sustained: false, pred: OIL_PRED_CRYOTIC, mob_effect: "", effect_ticks: 0i32, effect_amp: 0u8 },
+        7u8 => OilSpec { id: 7u8, key: "necrotic", family: "necrotic", fallback_name: "Necrotic Oil", rgb: 0x208040u32, strong: false, sustained: false, pred: OIL_PRED_NECROTIC, mob_effect: "", effect_ticks: 0i32, effect_amp: 0u8 },
+        8u8 => OilSpec { id: 8u8, key: "necrotic_strong", family: "necrotic", fallback_name: "Potent Necrotic Oil", rgb: 0x208040u32, strong: true, sustained: false, pred: OIL_PRED_NECROTIC, mob_effect: "", effect_ticks: 0i32, effect_amp: 0u8 },
+        9u8 => OilSpec { id: 9u8, key: "creeper", family: "creeper", fallback_name: "Creeper Oil", rgb: 0x804080u32, strong: false, sustained: false, pred: OIL_PRED_CREEPER, mob_effect: "", effect_ticks: 0i32, effect_amp: 0u8 },
+        10u8 => OilSpec { id: 10u8, key: "creeper_strong", family: "creeper", fallback_name: "Potent Creeper Oil", rgb: 0x804080u32, strong: true, sustained: false, pred: OIL_PRED_CREEPER, mob_effect: "", effect_ticks: 0i32, effect_amp: 0u8 },
+        11u8 => OilSpec { id: 11u8, key: "aquatic", family: "aquatic", fallback_name: "Aquatic Oil", rgb: 0x4080C0u32, strong: false, sustained: false, pred: OIL_PRED_AQUATIC, mob_effect: "", effect_ticks: 0i32, effect_amp: 0u8 },
+        12u8 => OilSpec { id: 12u8, key: "aquatic_strong", family: "aquatic", fallback_name: "Potent Aquatic Oil", rgb: 0x4080C0u32, strong: true, sustained: false, pred: OIL_PRED_AQUATIC, mob_effect: "", effect_ticks: 0i32, effect_amp: 0u8 },
+        13u8 => OilSpec { id: 13u8, key: "ender", family: "ender", fallback_name: "Ender Oil", rgb: 0x208080u32, strong: false, sustained: false, pred: OIL_PRED_ENDER, mob_effect: "spartanweaponry:ender_disruption", effect_ticks: 300i32, effect_amp: 0u8 },
+        14u8 => OilSpec { id: 14u8, key: "ender_strong", family: "ender", fallback_name: "Potent Ender Oil", rgb: 0x208080u32, strong: true, sustained: false, pred: OIL_PRED_ENDER, mob_effect: "spartanweaponry:ender_disruption", effect_ticks: 600i32, effect_amp: 0u8 },
+        15u8 => OilSpec { id: 15u8, key: "wither", family: "wither", fallback_name: "Wither Oil", rgb: 0x402020u32, strong: false, sustained: false, pred: OIL_PRED_NONE, mob_effect: "minecraft:wither", effect_ticks: 200i32, effect_amp: 0u8 },
+        16u8 => OilSpec { id: 16u8, key: "wither_long", family: "wither", fallback_name: "Sustained Wither Oil", rgb: 0x402020u32, strong: false, sustained: true, pred: OIL_PRED_NONE, mob_effect: "minecraft:wither", effect_ticks: 200i32, effect_amp: 0u8 },
+        17u8 => OilSpec { id: 17u8, key: "wither_strong", family: "wither", fallback_name: "Potent Wither Oil", rgb: 0x402020u32, strong: true, sustained: false, pred: OIL_PRED_NONE, mob_effect: "minecraft:wither", effect_ticks: 100i32, effect_amp: 1u8 },
+        18u8 => OilSpec { id: 18u8, key: "potion", family: "potion", fallback_name: "Oil", rgb: 0x87A363u32, strong: false, sustained: false, pred: OIL_PRED_NONE, mob_effect: "", effect_ticks: 0i32, effect_amp: 0u8 },
+        _ => OilSpec { id: 0u8, key: "none", family: "none", fallback_name: "Weapon Oil Base", rgb: 0xE2C467u32, strong: false, sustained: false, pred: OIL_PRED_NONE, mob_effect: "", effect_ticks: 0i32, effect_amp: 0u8 },
+    }
+}
+
+/// Parses an oil identifier (with or without `"spartanweaponry:"` prefix) into `OIL_*`.
+pub fn oil_id_from_str(raw: str) -> Option<u8> {
+    let s: str = if raw.starts_with("spartanweaponry:") { raw[16u64..raw.len()] } else { raw }
+    if s == "none" { .Some(OIL_NONE) }
+    else if s == "undead" { .Some(OIL_UNDEAD) }
+    else if s == "undead_strong" { .Some(OIL_UNDEAD_STRONG) }
+    else if s == "arthropod" { .Some(OIL_ARTHROPOD) }
+    else if s == "arthropod_strong" { .Some(OIL_ARTHROPOD_STRONG) }
+    else if s == "cryotic" { .Some(OIL_CRYOTIC) }
+    else if s == "cryotic_strong" { .Some(OIL_CRYOTIC_STRONG) }
+    else if s == "necrotic" { .Some(OIL_NECROTIC) }
+    else if s == "necrotic_strong" { .Some(OIL_NECROTIC_STRONG) }
+    else if s == "creeper" { .Some(OIL_CREEPER) }
+    else if s == "creeper_strong" { .Some(OIL_CREEPER_STRONG) }
+    else if s == "aquatic" { .Some(OIL_AQUATIC) }
+    else if s == "aquatic_strong" { .Some(OIL_AQUATIC_STRONG) }
+    else if s == "ender" { .Some(OIL_ENDER) }
+    else if s == "ender_strong" { .Some(OIL_ENDER_STRONG) }
+    else if s == "wither" { .Some(OIL_WITHER) }
+    else if s == "wither_long" { .Some(OIL_WITHER_LONG) }
+    else if s == "wither_strong" { .Some(OIL_WITHER_STRONG) }
+    else if s == "potion" { .Some(OIL_POTION) }
+    else { .None }
+}
+
+/// Converts a 24-bit RGB color to signed 32-bit opaque ARGB (`0xFFRRGGBB`) for `CustomModelData.colors`.
+@budget(max_heap_allocs: 0)
+pub fn rgb_to_signed_argb(rgb: u32) -> i32 {
+    let v: i64 = (rgb & 0x00FF_FFFFu32).to_i64() - 16777216i64
+    v.to_i32()
+}
+
+/// Number of vanilla Minecraft `26.4.1` harmful potions eligible for `PotionOilEffect`.
+pub const POTION_OIL_COUNT: u64 = 16u64
+
+/// Vanilla `26.4.1` harmful potion entry for `PotionOilEffect`.
+pub struct PotionOilSpec {
+    /// Zero-based index (`0..16`).
+    pub idx: u8
+    /// Full potion registry ID (`"minecraft:poison"`).
+    pub id: str
+    /// Translation suffix for `item.spartanweaponry.proj_tipped.effect.<suffix>`.
+    pub lang_suffix: str
+    /// Fallback English label (for example `"Poison"`).
+    pub label: str
+    /// Underlying `MobEffect` registry ID.
+    pub effect_id: str
+    /// Full vanilla potion duration in ticks (`1` for instantaneous).
+    pub duration_ticks: i32
+    /// Zero-based amplifier.
+    pub amplifier: u8
+    /// True for instantaneous effects (`instant_damage`).
+    pub instant: bool
+    /// 24-bit RGB color from `MobEffects`.
+    pub rgb: u32
+}
+
+/// Returns the `PotionOilSpec` for `idx` (`0..16`).
+pub fn potion_oil_spec(idx: u8) -> PotionOilSpec {
+    match idx {
+        0u8 => PotionOilSpec { idx: 0u8, id: "minecraft:slowness", lang_suffix: "slowness", label: "Slowness", effect_id: "minecraft:slowness", duration_ticks: 1800i32, amplifier: 0u8, instant: false, rgb: 9154528u32 },
+        1u8 => PotionOilSpec { idx: 1u8, id: "minecraft:long_slowness", lang_suffix: "slowness", label: "Slowness", effect_id: "minecraft:slowness", duration_ticks: 4800i32, amplifier: 0u8, instant: false, rgb: 9154528u32 },
+        2u8 => PotionOilSpec { idx: 2u8, id: "minecraft:strong_slowness", lang_suffix: "slowness", label: "Slowness", effect_id: "minecraft:slowness", duration_ticks: 400i32, amplifier: 3u8, instant: false, rgb: 9154528u32 },
+        3u8 => PotionOilSpec { idx: 3u8, id: "minecraft:harming", lang_suffix: "harming", label: "Harming", effect_id: "minecraft:instant_damage", duration_ticks: 1i32, amplifier: 0u8, instant: true, rgb: 11101546u32 },
+        4u8 => PotionOilSpec { idx: 4u8, id: "minecraft:strong_harming", lang_suffix: "harming", label: "Harming", effect_id: "minecraft:instant_damage", duration_ticks: 1i32, amplifier: 1u8, instant: true, rgb: 11101546u32 },
+        5u8 => PotionOilSpec { idx: 5u8, id: "minecraft:poison", lang_suffix: "poison", label: "Poison", effect_id: "minecraft:poison", duration_ticks: 900i32, amplifier: 0u8, instant: false, rgb: 8889187u32 },
+        6u8 => PotionOilSpec { idx: 6u8, id: "minecraft:long_poison", lang_suffix: "poison", label: "Poison", effect_id: "minecraft:poison", duration_ticks: 1800i32, amplifier: 0u8, instant: false, rgb: 8889187u32 },
+        7u8 => PotionOilSpec { idx: 7u8, id: "minecraft:strong_poison", lang_suffix: "poison", label: "Poison", effect_id: "minecraft:poison", duration_ticks: 432i32, amplifier: 1u8, instant: false, rgb: 8889187u32 },
+        8u8 => PotionOilSpec { idx: 8u8, id: "minecraft:weakness", lang_suffix: "weakness", label: "Weakness", effect_id: "minecraft:weakness", duration_ticks: 1800i32, amplifier: 0u8, instant: false, rgb: 4738376u32 },
+        9u8 => PotionOilSpec { idx: 9u8, id: "minecraft:long_weakness", lang_suffix: "weakness", label: "Weakness", effect_id: "minecraft:weakness", duration_ticks: 4800i32, amplifier: 0u8, instant: false, rgb: 4738376u32 },
+        10u8 => PotionOilSpec { idx: 10u8, id: "minecraft:wind_charged", lang_suffix: "wind_charged", label: "Wind Charging", effect_id: "minecraft:wind_charged", duration_ticks: 3600i32, amplifier: 0u8, instant: false, rgb: 12438015u32 },
+        11u8 => PotionOilSpec { idx: 11u8, id: "minecraft:weaving", lang_suffix: "weaving", label: "Weaving", effect_id: "minecraft:weaving", duration_ticks: 3600i32, amplifier: 0u8, instant: false, rgb: 7891290u32 },
+        12u8 => PotionOilSpec { idx: 12u8, id: "minecraft:oozing", lang_suffix: "oozing", label: "Oozing", effect_id: "minecraft:oozing", duration_ticks: 3600i32, amplifier: 0u8, instant: false, rgb: 10092451u32 },
+        13u8 => PotionOilSpec { idx: 13u8, id: "minecraft:infested", lang_suffix: "infested", label: "Infestation", effect_id: "minecraft:infested", duration_ticks: 3600i32, amplifier: 0u8, instant: false, rgb: 9214860u32 },
+        14u8 => PotionOilSpec { idx: 14u8, id: "minecraft:freezing", lang_suffix: "freezing", label: "Freezing", effect_id: "minecraft:freezing", duration_ticks: 900i32, amplifier: 0u8, instant: false, rgb: 10415854u32 },
+        _ => PotionOilSpec { idx: 15u8, id: "minecraft:long_freezing", lang_suffix: "freezing", label: "Freezing", effect_id: "minecraft:freezing", duration_ticks: 1800i32, amplifier: 0u8, instant: false, rgb: 10415854u32 },
+    }
+}
+
+/// Parses a harmful potion ID (with or without `"minecraft:"`) into its `0..16` index.
+pub fn potion_oil_from_str(raw: str) -> Option<u8> {
+    let s: str = if raw.starts_with("minecraft:") { raw[10u64..raw.len()] } else { raw }
+    if s == "slowness" { .Some(0u8) }
+    else if s == "long_slowness" { .Some(1u8) }
+    else if s == "strong_slowness" { .Some(2u8) }
+    else if s == "harming" { .Some(3u8) }
+    else if s == "strong_harming" { .Some(4u8) }
+    else if s == "poison" { .Some(5u8) }
+    else if s == "long_poison" { .Some(6u8) }
+    else if s == "strong_poison" { .Some(7u8) }
+    else if s == "weakness" { .Some(8u8) }
+    else if s == "long_weakness" { .Some(9u8) }
+    else if s == "wind_charged" { .Some(10u8) }
+    else if s == "weaving" { .Some(11u8) }
+    else if s == "oozing" { .Some(12u8) }
+    else if s == "infested" { .Some(13u8) }
+    else if s == "freezing" { .Some(14u8) }
+    else if s == "long_freezing" { .Some(15u8) }
+    else { .None }
+}
+
+/// Arrow/bolt specification (`20` entries: `0..11` arrows, `11..20` bolts).
+pub struct AmmoSpec {
+    /// Zero-based index (`0..20`).
+    pub idx: u8
+    /// Item path (for example `"tipped_iron_arrow"`).
+    pub path: str
+    /// Base untipped item path (for dynamic tipped naming).
+    pub base_path: str
+    /// True for crossbow bolts, false for arrows.
+    pub is_bolt: bool
+    /// True for potion-tipped variants.
+    pub tipped: bool
+    /// True for explosive arrow.
+    pub explosive: bool
+    /// True for spectral bolt.
+    pub spectral: bool
+    /// Base projectile damage.
+    pub base_damage: f32
+    /// Range multiplier.
+    pub range_mult: f32
+    /// Armor piercing factor (`0.0..=1.0`, bolts only).
+    pub armor_pierce: f32
+}
+
+/// Total custom arrow and bolt item count (`20`).
+pub const AMMO_COUNT: u64 = 20u64
+
+/// Returns the `AmmoSpec` for `idx` (`0..20`).
+pub fn ammo_spec(idx: u8) -> AmmoSpec {
+    match idx {
+        0u8 => AmmoSpec { idx: 0u8, path: "wooden_arrow", base_path: "wooden_arrow", is_bolt: false, tipped: false, explosive: false, spectral: false, base_damage: 0.2f32, range_mult: 1.5f32, armor_pierce: 0.0f32 },
+        1u8 => AmmoSpec { idx: 1u8, path: "tipped_wooden_arrow", base_path: "wooden_arrow", is_bolt: false, tipped: true, explosive: false, spectral: false, base_damage: 0.2f32, range_mult: 1.5f32, armor_pierce: 0.0f32 },
+        2u8 => AmmoSpec { idx: 2u8, path: "copper_arrow", base_path: "copper_arrow", is_bolt: false, tipped: false, explosive: false, spectral: false, base_damage: 2.5f32, range_mult: 0.85f32, armor_pierce: 0.0f32 },
+        3u8 => AmmoSpec { idx: 3u8, path: "tipped_copper_arrow", base_path: "copper_arrow", is_bolt: false, tipped: true, explosive: false, spectral: false, base_damage: 2.5f32, range_mult: 0.85f32, armor_pierce: 0.0f32 },
+        4u8 => AmmoSpec { idx: 4u8, path: "iron_arrow", base_path: "iron_arrow", is_bolt: false, tipped: false, explosive: false, spectral: false, base_damage: 3.0f32, range_mult: 0.75f32, armor_pierce: 0.0f32 },
+        5u8 => AmmoSpec { idx: 5u8, path: "tipped_iron_arrow", base_path: "iron_arrow", is_bolt: false, tipped: true, explosive: false, spectral: false, base_damage: 3.0f32, range_mult: 0.75f32, armor_pierce: 0.0f32 },
+        6u8 => AmmoSpec { idx: 6u8, path: "diamond_arrow", base_path: "diamond_arrow", is_bolt: false, tipped: false, explosive: false, spectral: false, base_damage: 3.5f32, range_mult: 1.25f32, armor_pierce: 0.0f32 },
+        7u8 => AmmoSpec { idx: 7u8, path: "tipped_diamond_arrow", base_path: "diamond_arrow", is_bolt: false, tipped: true, explosive: false, spectral: false, base_damage: 3.5f32, range_mult: 1.25f32, armor_pierce: 0.0f32 },
+        8u8 => AmmoSpec { idx: 8u8, path: "netherite_arrow", base_path: "netherite_arrow", is_bolt: false, tipped: false, explosive: false, spectral: false, base_damage: 4.0f32, range_mult: 1.25f32, armor_pierce: 0.0f32 },
+        9u8 => AmmoSpec { idx: 9u8, path: "tipped_netherite_arrow", base_path: "netherite_arrow", is_bolt: false, tipped: true, explosive: false, spectral: false, base_damage: 4.0f32, range_mult: 1.25f32, armor_pierce: 0.0f32 },
+        10u8 => AmmoSpec { idx: 10u8, path: "explosive_arrow", base_path: "explosive_arrow", is_bolt: false, tipped: false, explosive: true, spectral: false, base_damage: 2.0f32, range_mult: 1.0f32, armor_pierce: 0.0f32 },
+        11u8 => AmmoSpec { idx: 11u8, path: "bolt", base_path: "bolt", is_bolt: true, tipped: false, explosive: false, spectral: false, base_damage: 4.0f32, range_mult: 1.0f32, armor_pierce: 0.25f32 },
+        12u8 => AmmoSpec { idx: 12u8, path: "tipped_bolt", base_path: "bolt", is_bolt: true, tipped: true, explosive: false, spectral: false, base_damage: 4.0f32, range_mult: 1.0f32, armor_pierce: 0.25f32 },
+        13u8 => AmmoSpec { idx: 13u8, path: "spectral_bolt", base_path: "spectral_bolt", is_bolt: true, tipped: false, explosive: false, spectral: true, base_damage: 4.0f32, range_mult: 1.0f32, armor_pierce: 0.25f32 },
+        14u8 => AmmoSpec { idx: 14u8, path: "copper_bolt", base_path: "copper_bolt", is_bolt: true, tipped: false, explosive: false, spectral: false, base_damage: 3.5f32, range_mult: 1.0f32, armor_pierce: 0.125f32 },
+        15u8 => AmmoSpec { idx: 15u8, path: "tipped_copper_bolt", base_path: "copper_bolt", is_bolt: true, tipped: true, explosive: false, spectral: false, base_damage: 3.5f32, range_mult: 1.0f32, armor_pierce: 0.125f32 },
+        16u8 => AmmoSpec { idx: 16u8, path: "diamond_bolt", base_path: "diamond_bolt", is_bolt: true, tipped: false, explosive: false, spectral: false, base_damage: 5.0f32, range_mult: 1.0f32, armor_pierce: 0.5f32 },
+        17u8 => AmmoSpec { idx: 17u8, path: "tipped_diamond_bolt", base_path: "diamond_bolt", is_bolt: true, tipped: true, explosive: false, spectral: false, base_damage: 5.0f32, range_mult: 1.0f32, armor_pierce: 0.5f32 },
+        18u8 => AmmoSpec { idx: 18u8, path: "netherite_bolt", base_path: "netherite_bolt", is_bolt: true, tipped: false, explosive: false, spectral: false, base_damage: 5.5f32, range_mult: 1.0f32, armor_pierce: 0.5f32 },
+        _ => AmmoSpec { idx: 19u8, path: "tipped_netherite_bolt", base_path: "netherite_bolt", is_bolt: true, tipped: true, explosive: false, spectral: false, base_damage: 5.5f32, range_mult: 1.0f32, armor_pierce: 0.5f32 },
+    }
+}
+
+/// Quiver specification (`8` entries: 4 arrow + 4 bolt).
+pub struct QuiverSpec {
+    /// Zero-based index (`0..8`).
+    pub idx: u8
+    /// Item path (for example `"small_arrow_quiver"`).
+    pub path: str
+    /// Fallback English display name.
+    pub fallback_name: str
+    /// Slot capacity (`4`, `6`, `9`, or `12`).
+    pub slots: u8
+    /// True for bolt quivers, false for arrow quivers.
+    pub is_bolt: bool
+}
+
+/// Total quiver item count (`8`).
+pub const QUIVER_COUNT: u64 = 8u64
+
+/// Returns the `QuiverSpec` for `idx` (`0..8`).
+pub fn quiver_spec(idx: u8) -> QuiverSpec {
+    match idx {
+        0u8 => QuiverSpec { idx: 0u8, path: "small_arrow_quiver", fallback_name: "Small Arrow Quiver", slots: 4u8, is_bolt: false },
+        1u8 => QuiverSpec { idx: 1u8, path: "medium_arrow_quiver", fallback_name: "Medium Arrow Quiver", slots: 6u8, is_bolt: false },
+        2u8 => QuiverSpec { idx: 2u8, path: "large_arrow_quiver", fallback_name: "Large Arrow Quiver", slots: 9u8, is_bolt: false },
+        3u8 => QuiverSpec { idx: 3u8, path: "huge_arrow_quiver", fallback_name: "Huge Arrow Quiver", slots: 12u8, is_bolt: false },
+        4u8 => QuiverSpec { idx: 4u8, path: "small_bolt_quiver", fallback_name: "Small Bolt Quiver", slots: 4u8, is_bolt: true },
+        5u8 => QuiverSpec { idx: 5u8, path: "medium_bolt_quiver", fallback_name: "Medium Bolt Quiver", slots: 6u8, is_bolt: true },
+        6u8 => QuiverSpec { idx: 6u8, path: "large_bolt_quiver", fallback_name: "Large Bolt Quiver", slots: 9u8, is_bolt: true },
+        _ => QuiverSpec { idx: 7u8, path: "huge_bolt_quiver", fallback_name: "Huge Bolt Quiver", slots: 12u8, is_bolt: true },
+    }
+}
+
+/// Mob head specification (`10` entries).
+pub struct HeadSpec {
+    /// Zero-based index (`0..10`).
+    pub idx: u8
+    /// Floor block and item path.
+    pub path: str
+    /// Wall block path.
+    pub wall_path: str
+    /// Floor bounding box min X/Z in pixels.
+    pub min_xz: u8
+    /// Floor bounding box max X/Z in pixels.
+    pub max_xz: u8
+    /// Floor bounding box max Y in pixels.
+    pub max_y: u8
+}
+
+/// Total mob head pair count (`10` floor + `10` wall = `20` blocks).
+pub const HEAD_COUNT: u64 = 10u64
+
+/// Returns the `HeadSpec` for `idx` (`0..10`).
+pub fn head_spec(idx: u8) -> HeadSpec {
+    match idx {
+        0u8 => HeadSpec { idx: 0u8, path: "blaze_head", wall_path: "blaze_wall_head", min_xz: 4u8, max_xz: 12u8, max_y: 8u8 },
+        1u8 => HeadSpec { idx: 1u8, path: "enderman_head", wall_path: "enderman_wall_head", min_xz: 4u8, max_xz: 12u8, max_y: 8u8 },
+        2u8 => HeadSpec { idx: 2u8, path: "spider_head", wall_path: "spider_wall_head", min_xz: 4u8, max_xz: 12u8, max_y: 8u8 },
+        3u8 => HeadSpec { idx: 3u8, path: "cave_spider_head", wall_path: "cave_spider_wall_head", min_xz: 4u8, max_xz: 12u8, max_y: 8u8 },
+        4u8 => HeadSpec { idx: 4u8, path: "zombified_piglin_head", wall_path: "zombified_piglin_wall_head", min_xz: 2u8, max_xz: 14u8, max_y: 8u8 },
+        5u8 => HeadSpec { idx: 5u8, path: "husk_head", wall_path: "husk_wall_head", min_xz: 4u8, max_xz: 12u8, max_y: 8u8 },
+        6u8 => HeadSpec { idx: 6u8, path: "stray_skull", wall_path: "stray_wall_skull", min_xz: 4u8, max_xz: 12u8, max_y: 8u8 },
+        7u8 => HeadSpec { idx: 7u8, path: "drowned_head", wall_path: "drowned_wall_head", min_xz: 4u8, max_xz: 12u8, max_y: 8u8 },
+        8u8 => HeadSpec { idx: 8u8, path: "illager_head", wall_path: "illager_wall_head", min_xz: 4u8, max_xz: 12u8, max_y: 10u8 },
+        _ => HeadSpec { idx: 9u8, path: "witch_head", wall_path: "witch_wall_head", min_xz: 4u8, max_xz: 12u8, max_y: 16u8 },
+    }
+}
+
+/// Basic item descriptor index (`0..=8`).
+pub const BASIC_COUNT: u64 = 9u64
+
+/// Returns the item path for a basic tooltip-bearing item (`0..9`).
+pub fn basic_item_path(idx: u8) -> str {
+    match idx {
+        0u8 => "simple_handle",
+        1u8 => "handle",
+        2u8 => "simple_pole",
+        3u8 => "pole",
+        4u8 => "explosive_charge",
+        5u8 => "grease_ball",
+        6u8 => "medium_quiver_brace",
+        7u8 => "large_quiver_brace",
+        _ => "huge_quiver_brace",
+    }
+}
+
+/// Fast runtime classification tag for any Spartan Weaponry item or oilable vanilla sword.
+@derive(Copy, Eq)
+pub enum ItemKind {
+    /// Weapon (melee, ranged, or throwing).
+    Weapon { arch: u8, mat: u8, traits: u64, oilable: bool }
+    /// Vanilla sword accepted by `#spartanweaponry:oilable_weapons`.
+    VanillaSword
+    /// Custom arrow or bolt (`0..20`).
+    Ammo { idx: u8, is_bolt: bool, tipped: bool }
+    /// Arrow or bolt quiver (`0..8`).
+    Quiver { idx: u8, slots: u8, is_bolt: bool }
+    /// `spartanweaponry:weapon_oil`.
+    WeaponOil
+    /// `spartanweaponry:dynamite`.
+    Dynamite
+    /// `spartanweaponry:quiver_compartment` smithing template.
+    QuiverCompartment
+    /// Basic crafting component or quiver brace (`0..9`).
+    Basic { idx: u8 }
+    /// Mob head block-item (`0..10`).
+    Head { idx: u8 }
+}
+
+/// One sorted entry in `Catalog`.
+@derive(Copy, Eq)
+pub struct CatalogEntry {
+    /// `xxh64("ns:path", 0)`.
+    pub hash: u64
+    /// Classified item kind.
+    pub kind: ItemKind
+}
+
+/// Precomputed sorted lookup table and frequently-used hashes (zero-alloc lookups).
+pub struct Catalog {
+    /// Entries sorted strictly ascending by `hash`.
+    pub entries: Vec<CatalogEntry>
+    /// `xxh64("spartanweaponry:weapon_oil", 0)`.
+    pub h_weapon_oil: u64
+    /// `xxh64("spartanweaponry:simple_handle", 0)`.
+    pub h_simple_handle: u64
+    /// `xxh64("spartanweaponry:bolt", 0)`.
+    pub h_bolt: u64
+    /// `xxh64("spartanweaponry:apply_oil", 0)`.
+    pub h_recipe_apply_oil: u64
+    /// `xxh64("spartanweaponry:access_quiver", 0)`.
+    pub h_key_access_quiver: u64
+    /// `xxh64("spartanweaponry:main", 0)`.
+    pub h_net_channel: u64
+    /// `xxh64("spartanweaponry:config_v1", 0)`.
+    pub h_save_config: u64
+    /// `xxh64("spartanweaponry", 0)`.
+    pub h_mod_id: u64
+    /// `xxh64("minecraft:glass_bottle", 0)`.
+    pub h_glass_bottle: u64
+    /// `xxh64("minecraft:bow", 0)`.
+    pub h_mc_bow: u64
+    /// `xxh64("minecraft:crossbow", 0)`.
+    pub h_mc_crossbow: u64
+    /// `xxh64("minecraft:arrow", 0)`.
+    pub h_mc_arrow: u64
+    /// `xxh64("minecraft:spectral_arrow", 0)`.
+    pub h_mc_spectral_arrow: u64
+    /// `xxh64("minecraft:tipped_arrow", 0)`.
+    pub h_mc_tipped_arrow: u64
+    /// `xxh64("minecraft:stick", 0)`.
+    pub h_mc_stick: u64
+    /// `xxh64("minecraft:entity_interaction_range", 0)`.
+    pub h_attr_reach: u64
+    /// `xxh64("minecraft:sweeping_damage_ratio", 0)`.
+    pub h_attr_sweep: u64
+    /// `xxh64("minecraft:attack_speed", 0)`.
+    pub h_attr_speed: u64
+    /// `xxh64("minecraft:attack_damage", 0)`.
+    pub h_attr_damage: u64
+    /// `xxh64("minecraft:armor", 0)`.
+    pub h_attr_armor: u64
+    /// `xxh64("minecraft:mining_fatigue", 0)`.
+    pub h_eff_mining_fatigue: u64
+    /// `xxh64("minecraft:nausea", 0)`.
+    pub h_eff_nausea: u64
+    /// `xxh64("spartanweaponry:damage_boosted", 0)`.
+    pub h_part_boost: u64
+    /// `xxh64("spartanweaponry:damage_reduced", 0)`.
+    pub h_part_reduce: u64
+    /// `xxh64("spartanweaponry:oil_damage_boosted", 0)`.
+    pub h_part_oil: u64
+    /// `xxh64("minecraft:explosion", 0)`.
+    pub h_part_explosion: u64
+    /// `xxh64("spartanweaponry:oil_applied", 0)`.
+    pub h_snd_oil_applied: u64
+    /// `xxh64("spartanweaponry:hammer_slams_into_ground", 0)`.
+    pub h_snd_hammer_slam: u64
+    /// `xxh64("minecraft:entity.player.attack.knockback", 0)`.
+    pub h_snd_parry: u64
+    /// `xxh64("minecraft:entity.arrow.shoot", 0)`.
+    pub h_snd_arrow_shoot: u64
+    /// `xxh64("minecraft:item.crossbow.loading_start", 0)`.
+    pub h_snd_xbow_start: u64
+    /// `xxh64("minecraft:item.crossbow.loading_middle", 0)`.
+    pub h_snd_xbow_mid: u64
+    /// `xxh64("minecraft:item.crossbow.loading_end", 0)`.
+    pub h_snd_xbow_end: u64
+    /// `xxh64("minecraft:entity.item.break", 0)`.
+    pub h_snd_item_break: u64
+    /// `xxh64("minecraft:player_attack", 0)`.
+    pub h_dmg_player: u64
+    /// `xxh64("minecraft:armor_stand", 0)`.
+    pub h_ent_armor_stand: u64
+    /// `xxh64("minecraft:chests/village/village_weaponsmith", 0)`.
+    pub h_lt_weaponsmith: u64
+    /// `xxh64("minecraft:chests/village/village_fletcher", 0)`.
+    pub h_lt_fletcher: u64
+    /// `xxh64("minecraft:chests/end_city_treasure", 0)`.
+    pub h_lt_end_city: u64
+    /// `xxh64("spartanweaponry:inject/chests/village/village_weaponsmith", 0)`.
+    pub h_inj_weaponsmith: u64
+    /// `xxh64("spartanweaponry:inject/chests/village/village_fletcher", 0)`.
+    pub h_inj_fletcher: u64
+    /// `xxh64("spartanweaponry:inject/chests/end_city_treasure", 0)`.
+    pub h_inj_end_city: u64
+    /// `xxh64("minecraft:arrows", 0)`.
+    pub h_tag_arrows: u64
+    /// `xxh64("spartanweaponry:bolts", 0)`.
+    pub h_tag_bolts: u64
+    /// `xxh64("spartanweaponry:oilable_weapons", 0)`.
+    pub h_tag_oilable: u64
+    /// `xxh64("c:rods/wooden", 0)`.
+    pub h_tag_rods_wooden: u64
+    /// `xxh64("minecraft:undead", 0)`.
+    pub h_tag_undead: u64
+    /// `xxh64("minecraft:arthropod", 0)`.
+    pub h_tag_arthropod: u64
+    /// `xxh64("minecraft:freeze_hurts_extra_types", 0)`.
+    pub h_tag_cryotic: u64
+    /// `xxh64("c:humanoids", 0)`.
+    pub h_tag_humanoids: u64
+    /// `xxh64("c:creepers", 0)`.
+    pub h_tag_creepers: u64
+    /// `xxh64("minecraft:aquatic", 0)`.
+    pub h_tag_aquatic: u64
+    /// `xxh64("c:ender", 0)`.
+    pub h_tag_ender: u64
+    /// `xxh64("minecraft:power", 0)`.
+    pub h_ench_power: u64
+    /// `xxh64("minecraft:flame", 0)`.
+    pub h_ench_flame: u64
+    /// `xxh64("minecraft:infinity", 0)`.
+    pub h_ench_infinity: u64
+    /// `xxh64("minecraft:multishot", 0)`.
+    pub h_ench_multishot: u64
+    /// `xxh64("minecraft:quick_charge", 0)`.
+    pub h_ench_quick_charge: u64
+    /// `xxh64("spartanweaponry:expanse", 0)`.
+    pub h_ench_expanse: u64
+    /// `xxh64("spartanweaponry:supercharge", 0)`.
+    pub h_ench_supercharge: u64
+    /// `xxh64("spartanweaponry:sharpshooter", 0)`.
+    pub h_ench_sharpshooter: u64
+    /// `xxh64("minecraft:short_grass", 0)`.
+    pub h_blk_short_grass: u64
+    /// `xxh64("minecraft:tall_grass", 0)`.
+    pub h_blk_tall_grass: u64
+    /// `xxh64("minecraft:seagrass", 0)`.
+    pub h_blk_seagrass: u64
+    /// `xxh64("minecraft:tall_seagrass", 0)`.
+    pub h_blk_tall_seagrass: u64
+    /// `xxh64("minecraft:fern", 0)`.
+    pub h_blk_fern: u64
+    /// `xxh64("minecraft:large_fern", 0)`.
+    pub h_blk_large_fern: u64
+    /// `xxh64("minecraft:nether_wart", 0)`.
+    pub h_blk_nether_wart: u64
+    /// Quiver item hashes (`0..8`).
+    pub quiver_hashes: [u64; 8]
+    /// Potion-oil `xxh64` hashes (`0..16`).
+    pub potion_hashes: [u64; 16]
+}
+
+priv fn push_sw(mut entries: Vec<CatalogEntry>, path: str, kind: ItemKind) {
+    let h: u64 = content.id_hash(MOD_ID, path)
+    entries.push(CatalogEntry { hash: h, kind })
+}
+
+priv fn sort_entries(mut entries: Vec<CatalogEntry>) {
+    // Insertion sort on ~493 elements (runs once at init, deterministic, zero extra allocs).
+    let n: u64 = entries.len()
+    let i: u64 = 1u64
+    while i < n {
+        let key: CatalogEntry = entries[i]
+        let j: u64 = i
+        while j > 0u64 && entries[j - 1u64].hash > key.hash {
+            entries[j] = entries[j - 1u64]
+            j -= 1u64
+        }
+        entries[j] = key
+        i += 1u64
+    }
+}
+
+/// Builds the complete `Catalog` (486 mod items + 7 vanilla swords = 493 entries).
+pub fn build_catalog() -> Catalog {
+    let entries: Vec<CatalogEntry> = Vec.with_capacity<CatalogEntry>(512u64)
+
+    let bi: u64 = 0u64
+    while bi < BASIC_COUNT {
+        let idx: u8 = bi.to_u8()
+        push_sw(mut entries, basic_item_path(idx), .Basic { idx })
+        bi += 1u64
+    }
+
+    let archs: [u8; 24] = tiered_archetype_ids()
+    let m_mats: [u8; 18] = melee_material_ids()
+    let r_mats: [u8; 18] = ranged_material_ids()
+    let ai_idx: u64 = 0u64
+    while ai_idx < 24u64 {
+        let aid: u8 = archs[ai_idx]
+        let a: ArchetypeSpec = archetype_spec(aid)
+        let is_ranged: bool = a.wtype == WTYPE_RANGED
+        let mi: u64 = 0u64
+        while mi < 18u64 {
+            let mid: u8 = if is_ranged { r_mats[mi] } else { m_mats[mi] }
+            let m: MaterialSpec = material_spec(mid)
+            let p: str = "${m.prefix}_${a.suffix}"
+            let tr: u64 = combined_weapon_traits(aid, mid)
+            push_sw(mut entries, p, .Weapon { arch: aid, mat: mid, traits: tr, oilable: a.oilable })
+            mi += 1u64
+        }
+        ai_idx += 1u64
+    }
+
+    push_sw(mut entries, "wooden_club", .Weapon { arch: ARCH_CLUB, mat: MAT_WOOD, traits: combined_weapon_traits(ARCH_CLUB, MAT_WOOD), oilable: true })
+    push_sw(mut entries, "studded_club", .Weapon { arch: ARCH_CLUB, mat: MAT_IRON, traits: combined_weapon_traits(ARCH_CLUB, MAT_IRON), oilable: true })
+    push_sw(mut entries, "cestus", .Weapon { arch: ARCH_CESTUS, mat: MAT_LEATHER, traits: combined_weapon_traits(ARCH_CESTUS, MAT_LEATHER), oilable: false })
+    push_sw(mut entries, "studded_cestus", .Weapon { arch: ARCH_CESTUS, mat: MAT_IRON, traits: combined_weapon_traits(ARCH_CESTUS, MAT_IRON), oilable: false })
+
+    let am: u64 = 0u64
+    while am < AMMO_COUNT {
+        let sp: AmmoSpec = ammo_spec(am.to_u8())
+        push_sw(mut entries, sp.path, .Ammo { idx: sp.idx, is_bolt: sp.is_bolt, tipped: sp.tipped })
+        am += 1u64
+    }
+
+    let qh: [u64; 8] = [0u64; 8]
+    let qi: u64 = 0u64
+    while qi < QUIVER_COUNT {
+        let qs: QuiverSpec = quiver_spec(qi.to_u8())
+        qh[qi] = content.id_hash(MOD_ID, qs.path)
+        push_sw(mut entries, qs.path, .Quiver { idx: qs.idx, slots: qs.slots, is_bolt: qs.is_bolt })
+        qi += 1u64
+    }
+
+    push_sw(mut entries, "quiver_compartment", .QuiverCompartment)
+    push_sw(mut entries, "dynamite", .Dynamite)
+    push_sw(mut entries, "weapon_oil", .WeaponOil)
+
+    let hi: u64 = 0u64
+    while hi < HEAD_COUNT {
+        let hs: HeadSpec = head_spec(hi.to_u8())
+        push_sw(mut entries, hs.path, .Head { idx: hs.idx })
+        hi += 1u64
+    }
+
+    // 7 vanilla oilable swords (including 26.4.1 copper_sword).
+    let vs: [str; 7] = [
+        "minecraft:wooden_sword", "minecraft:stone_sword", "minecraft:copper_sword",
+        "minecraft:iron_sword", "minecraft:golden_sword", "minecraft:diamond_sword",
+        "minecraft:netherite_sword",
+    ]
+    let vi: u64 = 0u64
+    while vi < 7u64 {
+        entries.push(CatalogEntry { hash: prim.id_hash_full(vs[vi]), kind: .VanillaSword })
+        vi += 1u64
+    }
+
+    sort_entries(mut entries)
+
+    let ph: [u64; 16] = [0u64; 16]
+    let pi: u64 = 0u64
+    while pi < POTION_OIL_COUNT {
+        let ps: PotionOilSpec = potion_oil_spec(pi.to_u8())
+        ph[pi] = prim.id_hash_full(ps.id)
+        pi += 1u64
+    }
+
+    Catalog {
+        entries: move entries
+        h_weapon_oil: content.id_hash(MOD_ID, "weapon_oil")
+        h_simple_handle: content.id_hash(MOD_ID, "simple_handle")
+        h_bolt: content.id_hash(MOD_ID, "bolt")
+        h_recipe_apply_oil: content.id_hash(MOD_ID, "apply_oil")
+        h_key_access_quiver: content.id_hash(MOD_ID, "access_quiver")
+        h_net_channel: prim.id_hash_full(NET_CHANNEL_NAME)
+        h_save_config: prim.id_hash_full(SAVE_KEY_CONFIG_NAME)
+        h_mod_id: prim.id_hash_full(MOD_ID)
+        h_glass_bottle: prim.id_hash_full("minecraft:glass_bottle")
+        h_mc_bow: prim.id_hash_full("minecraft:bow")
+        h_mc_crossbow: prim.id_hash_full("minecraft:crossbow")
+        h_mc_arrow: prim.id_hash_full("minecraft:arrow")
+        h_mc_spectral_arrow: prim.id_hash_full("minecraft:spectral_arrow")
+        h_mc_tipped_arrow: prim.id_hash_full("minecraft:tipped_arrow")
+        h_mc_stick: prim.id_hash_full("minecraft:stick")
+        h_attr_reach: prim.id_hash_full("minecraft:entity_interaction_range")
+        h_attr_sweep: prim.id_hash_full("minecraft:sweeping_damage_ratio")
+        h_attr_speed: prim.id_hash_full("minecraft:attack_speed")
+        h_attr_damage: prim.id_hash_full("minecraft:attack_damage")
+        h_attr_armor: prim.id_hash_full("minecraft:armor")
+        h_eff_mining_fatigue: prim.id_hash_full("minecraft:mining_fatigue")
+        h_eff_nausea: prim.id_hash_full("minecraft:nausea")
+        h_part_boost: content.id_hash(MOD_ID, "damage_boosted")
+        h_part_reduce: content.id_hash(MOD_ID, "damage_reduced")
+        h_part_oil: content.id_hash(MOD_ID, "oil_damage_boosted")
+        h_part_explosion: prim.id_hash_full("minecraft:explosion")
+        h_snd_oil_applied: content.id_hash(MOD_ID, "oil_applied")
+        h_snd_hammer_slam: content.id_hash(MOD_ID, "hammer_slams_into_ground")
+        h_snd_parry: prim.id_hash_full("minecraft:entity.player.attack.knockback")
+        h_snd_arrow_shoot: prim.id_hash_full("minecraft:entity.arrow.shoot")
+        h_snd_xbow_start: prim.id_hash_full("minecraft:item.crossbow.loading_start")
+        h_snd_xbow_mid: prim.id_hash_full("minecraft:item.crossbow.loading_middle")
+        h_snd_xbow_end: prim.id_hash_full("minecraft:item.crossbow.loading_end")
+        h_snd_item_break: prim.id_hash_full("minecraft:entity.item.break")
+        h_dmg_player: prim.id_hash_full("minecraft:player_attack")
+        h_ent_armor_stand: prim.id_hash_full("minecraft:armor_stand")
+        h_lt_weaponsmith: prim.id_hash_full("minecraft:chests/village/village_weaponsmith")
+        h_lt_fletcher: prim.id_hash_full("minecraft:chests/village/village_fletcher")
+        h_lt_end_city: prim.id_hash_full("minecraft:chests/end_city_treasure")
+        h_inj_weaponsmith: content.id_hash(MOD_ID, "inject/chests/village/village_weaponsmith")
+        h_inj_fletcher: content.id_hash(MOD_ID, "inject/chests/village/village_fletcher")
+        h_inj_end_city: content.id_hash(MOD_ID, "inject/chests/end_city_treasure")
+        h_tag_arrows: prim.id_hash_full("minecraft:arrows")
+        h_tag_bolts: content.id_hash(MOD_ID, "bolts")
+        h_tag_oilable: content.id_hash(MOD_ID, "oilable_weapons")
+        h_tag_rods_wooden: prim.id_hash_full("c:rods/wooden")
+        h_tag_undead: prim.id_hash_full("minecraft:undead")
+        h_tag_arthropod: prim.id_hash_full("minecraft:arthropod")
+        h_tag_cryotic: prim.id_hash_full("minecraft:freeze_hurts_extra_types")
+        h_tag_humanoids: prim.id_hash_full("c:humanoids")
+        h_tag_creepers: prim.id_hash_full("c:creepers")
+        h_tag_aquatic: prim.id_hash_full("minecraft:aquatic")
+        h_tag_ender: prim.id_hash_full("c:ender")
+        h_ench_power: prim.id_hash_full("minecraft:power")
+        h_ench_flame: prim.id_hash_full("minecraft:flame")
+        h_ench_infinity: prim.id_hash_full("minecraft:infinity")
+        h_ench_multishot: prim.id_hash_full("minecraft:multishot")
+        h_ench_quick_charge: prim.id_hash_full("minecraft:quick_charge")
+        h_ench_expanse: content.id_hash(MOD_ID, "expanse")
+        h_ench_supercharge: content.id_hash(MOD_ID, "supercharge")
+        h_ench_sharpshooter: content.id_hash(MOD_ID, "sharpshooter")
+        h_blk_short_grass: prim.id_hash_full("minecraft:short_grass")
+        h_blk_tall_grass: prim.id_hash_full("minecraft:tall_grass")
+        h_blk_seagrass: prim.id_hash_full("minecraft:seagrass")
+        h_blk_tall_seagrass: prim.id_hash_full("minecraft:tall_seagrass")
+        h_blk_fern: prim.id_hash_full("minecraft:fern")
+        h_blk_large_fern: prim.id_hash_full("minecraft:large_fern")
+        h_blk_nether_wart: prim.id_hash_full("minecraft:nether_wart")
+        quiver_hashes: qh
+        potion_hashes: ph
+    }
+}
+
+/// Zero-allocation binary search for `item_hash` in `cat`.
+@budget(max_heap_allocs: 0)
+pub fn catalog_lookup(cat: Catalog, item_hash: u64) -> Option<ItemKind> {
+    if item_hash == 0u64 {
+        return .None
+    }
+    let lo: u64 = 0u64
+    let hi: u64 = cat.entries.len()
+    while lo < hi {
+        let mid: u64 = lo + (hi - lo) / 2u64
+        let e: CatalogEntry = cat.entries[mid]
+        if e.hash == item_hash {
+            return .Some(e.kind)
+        } else if e.hash < item_hash {
+            lo = mid + 1u64
+        } else {
+            hi = mid
+        }
+    }
+    .None
+}
+
+/// Returns `true` when `item_hash` is a known oilable weapon (mod or vanilla sword).
+@budget(max_heap_allocs: 0)
+pub fn catalog_is_oilable(cat: Catalog, item_hash: u64) -> bool {
+    match catalog_lookup(cat, item_hash) {
+        .Some(.VanillaSword) => true,
+        .Some(.Weapon { oilable, .. }) => oilable,
+        _ => false,
+    }
+}
+
+/// Returns `0` for non-ranged, `1` for arrow-using weapon (bow/crossbow/longbow), `2` for bolt-using (heavy crossbow).
+@budget(max_heap_allocs: 0)
+pub fn catalog_ranged_ammo_kind(cat: Catalog, item_hash: u64) -> u8 {
+    if item_hash == 0u64 {
+        return 0u8
+    }
+    if item_hash == cat.h_mc_bow || item_hash == cat.h_mc_crossbow {
+        return 1u8
+    }
+    match catalog_lookup(cat, item_hash) {
+        .Some(.Weapon { arch, .. }) => {
+            if arch == ARCH_LONGBOW { 1u8 }
+            else if arch == ARCH_HEAVY_CROSSBOW { 2u8 }
+            else { 0u8 }
+        },
+        _ => 0u8,
+    }
+}
+
+/// Returns `true` when `item_hash` is valid ammo for an arrow (`is_bolt == false`) or bolt (`is_bolt == true`) quiver.
+@budget(max_heap_allocs: 0)
+pub fn catalog_is_ammo_fast(cat: Catalog, item_hash: u64, is_bolt: bool) -> bool {
+    if item_hash == 0u64 {
+        return false
+    }
+    if !is_bolt && (item_hash == cat.h_mc_arrow || item_hash == cat.h_mc_spectral_arrow || item_hash == cat.h_mc_tipped_arrow) {
+        return true
+    }
+    match catalog_lookup(cat, item_hash) {
+        .Some(.Ammo { is_bolt: b, .. }) => b == is_bolt,
+        _ => false,
+    }
+}
+
+/// Returns `true` when `item_hash` is a vanilla arrow that `Longbow` can launch natively.
+@budget(max_heap_allocs: 0)
+pub fn catalog_is_vanilla_arrow(cat: Catalog, item_hash: u64) -> bool {
+    item_hash == cat.h_mc_arrow || item_hash == cat.h_mc_spectral_arrow || item_hash == cat.h_mc_tipped_arrow
+}

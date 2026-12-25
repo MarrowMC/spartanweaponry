@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "group": "spartanweaponry:glaive",
+  "key": {
+    "#": "#spartanweaponry:ingots/aluminum",
+    "/": "spartanweaponry:pole"
+  },
+  "pattern": [
+    " #",
+    " #",
+    " /"
+  ],
+  "result": {
+    "id": "spartanweaponry:aluminum_glaive"
+  }
+}

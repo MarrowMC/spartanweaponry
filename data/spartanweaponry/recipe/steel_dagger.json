@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "group": "spartanweaponry:dagger",
+  "key": {
+    "#": "#c:ingots/steel",
+    "|": "#spartanweaponry:handles"
+  },
+  "pattern": [
+    "#",
+    "|"
+  ],
+  "result": {
+    "id": "spartanweaponry:steel_dagger"
+  }
+}

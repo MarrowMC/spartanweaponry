@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "#": "#c:ingots/iron",
+    "F": "#c:feathers",
+    "|": "#c:nuggets/iron"
+  },
+  "pattern": [
+    "  #",
+    " | ",
+    "F  "
+  ],
+  "result": {
+    "id": "spartanweaponry:bolt",
+    "count": 4
+  }
+}

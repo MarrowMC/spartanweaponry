@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "group": "spartanweaponry:battleaxe",
+  "key": {
+    "#": "#spartanweaponry:ingots/aluminum",
+    "/": "#c:rods/wooden",
+    "|": "spartanweaponry:handle"
+  },
+  "pattern": [
+    "###",
+    "#/#",
+    " | "
+  ],
+  "result": {
+    "id": "spartanweaponry:aluminum_battleaxe"
+  }
+}

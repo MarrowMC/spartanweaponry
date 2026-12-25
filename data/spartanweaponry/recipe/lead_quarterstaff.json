@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "group": "spartanweaponry:quarterstaff",
+  "key": {
+    "#": "#c:ingots/lead",
+    "/": "spartanweaponry:pole"
+  },
+  "pattern": [
+    "  #",
+    " / ",
+    "#  "
+  ],
+  "result": {
+    "id": "spartanweaponry:lead_quarterstaff"
+  }
+}

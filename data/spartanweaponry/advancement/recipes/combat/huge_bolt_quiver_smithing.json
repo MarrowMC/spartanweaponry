@@ -1,0 +1,33 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_huge_quiver_brace": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "spartanweaponry:huge_quiver_brace"
+          }
+        ]
+      }
+    },
+    "has_the_recipe": {
+      "trigger": "minecraft:recipe_unlocked",
+      "conditions": {
+        "recipes": "spartanweaponry:huge_bolt_quiver_smithing"
+      }
+    }
+  },
+  "requirements": [
+    [
+      "has_huge_quiver_brace",
+      "has_the_recipe"
+    ]
+  ],
+  "rewards": {
+    "recipes": [
+      "spartanweaponry:huge_bolt_quiver_smithing"
+    ]
+  },
+  "sends_telemetry_event": false
+}

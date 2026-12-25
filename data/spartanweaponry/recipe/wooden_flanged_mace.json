@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "group": "spartanweaponry:flanged_mace",
+  "key": {
+    "#": "#minecraft:planks",
+    "/": "#c:rods/wooden",
+    "|": "spartanweaponry:handle"
+  },
+  "pattern": [
+    " ##",
+    " /#",
+    "|  "
+  ],
+  "result": {
+    "id": "spartanweaponry:wooden_flanged_mace"
+  }
+}

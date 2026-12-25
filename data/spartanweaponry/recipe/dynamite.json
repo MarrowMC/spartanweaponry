@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "#": "spartanweaponry:explosive_charge",
+    "~": "#c:strings"
+  },
+  "pattern": [
+    "  ~",
+    " # ",
+    "#  "
+  ],
+  "result": {
+    "id": "spartanweaponry:dynamite",
+    "count": 2
+  }
+}

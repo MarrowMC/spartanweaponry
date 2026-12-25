@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "group": "spartanweaponry:boomerang",
+  "key": {
+    "#": "#c:gems/diamond",
+    "P": "#minecraft:planks"
+  },
+  "pattern": [
+    "#PP",
+    "P  ",
+    "P  "
+  ],
+  "result": {
+    "id": "spartanweaponry:diamond_boomerang"
+  }
+}

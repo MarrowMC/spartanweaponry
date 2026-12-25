@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "group": "spartanweaponry:heavy_crossbow",
+  "key": {
+    "#": "#c:gems/diamond",
+    "D": "minecraft:bow",
+    "H": "minecraft:tripwire_hook",
+    "P": "#minecraft:planks",
+    "|": "spartanweaponry:handle"
+  },
+  "pattern": [
+    "#D#",
+    "PHP",
+    " | "
+  ],
+  "result": {
+    "id": "spartanweaponry:diamond_heavy_crossbow"
+  }
+}

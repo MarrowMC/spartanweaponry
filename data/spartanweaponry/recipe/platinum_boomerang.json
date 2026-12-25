@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "group": "spartanweaponry:boomerang",
+  "key": {
+    "#": "#c:ingots/platinum",
+    "P": "#minecraft:planks"
+  },
+  "pattern": [
+    "#PP",
+    "P  ",
+    "P  "
+  ],
+  "result": {
+    "id": "spartanweaponry:platinum_boomerang"
+  }
+}

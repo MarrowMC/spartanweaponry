@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "group": "spartanweaponry:spear",
+  "key": {
+    "#": "#c:ingots/platinum",
+    "/": "#spartanweaponry:poles"
+  },
+  "pattern": [
+    "#",
+    "/"
+  ],
+  "result": {
+    "id": "spartanweaponry:platinum_spear"
+  }
+}

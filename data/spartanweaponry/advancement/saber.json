@@ -1,0 +1,36 @@
+{
+  "parent": "spartanweaponry:katana",
+  "display": {
+    "announce_to_chat": true,
+    "description": {
+      "translate": "advancement.spartanweaponry.craft_saber.desc"
+    },
+    "frame": "task",
+    "hidden": false,
+    "icon": {
+      "id": "spartanweaponry:iron_saber"
+    },
+    "show_toast": true,
+    "title": {
+      "translate": "advancement.spartanweaponry.craft_saber.title"
+    }
+  },
+  "criteria": {
+    "has_saber": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "#spartanweaponry:sabers"
+          }
+        ]
+      }
+    }
+  },
+  "requirements": [
+    [
+      "has_saber"
+    ]
+  ],
+  "sends_telemetry_event": false
+}

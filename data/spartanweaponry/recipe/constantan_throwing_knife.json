@@ -1,0 +1,15 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "group": "spartanweaponry:throwing_knife",
+  "key": {
+    "#": "#c:ingots/constantan",
+    "|": "#spartanweaponry:handles"
+  },
+  "pattern": [
+    "|#"
+  ],
+  "result": {
+    "id": "spartanweaponry:constantan_throwing_knife"
+  }
+}

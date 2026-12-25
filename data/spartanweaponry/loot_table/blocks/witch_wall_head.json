@@ -1,0 +1,15 @@
+{
+  "type": "minecraft:block",
+  "pools": [
+    {
+      "rolls": 1,
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "spartanweaponry:witch_head"
+        }
+      ]
+    }
+  ],
+  "random_sequence": "spartanweaponry:blocks/witch_wall_head"
+}

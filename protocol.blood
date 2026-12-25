@@ -1,0 +1,312 @@
+namespace spartanweaponry
+
+// Versioned, bounded, little-endian C2S and S2C packet codecs.
+// Every decoder rejects wrong version, wrong exact length, trailing bytes,
+// and out-of-range discriminants or slot indices with zero traps.
+
+/// Wire protocol version byte.
+pub const PROTO_VERSION: u8 = 1u8
+/// Maximum accepted C2S packet length in bytes.
+pub const MAX_C2S_BYTES: u64 = 128u64
+/// Maximum accepted S2C packet length in bytes.
+pub const MAX_S2C_BYTES: u64 = 2048u64
+/// Fixed wire size of one `QStack` (`26` bytes).
+pub const QSTACK_WIRE_BYTES: u64 = 26u64
+
+/// Client-to-server packets (strictly untrusted; server validates session, alive, and bounds).
+@derive(Copy, Eq)
+pub enum C2sPacket {
+    /// Request opening the first matching quiver (`access_quiver` keybind).
+    OpenQuiver
+    /// Request closing the active quiver session and refunding carried stack.
+    CloseQuiver { session_id: u32 }
+    /// Click a slot inside the active quiver session.
+    QuiverClick { session_id: u32, area: u8, slot: u8, kind: QClickKind }
+    /// Toggle `AmmoCollect` on the active quiver.
+    QuiverSetCollect { session_id: u32, enabled: bool }
+    /// Set priority slot (`0..12`) and swap ammo if holding a matching ranged weapon.
+    QuiverSetPriority { session_id: u32, slot: u8 }
+    /// Drop carried stack on backdrop click.
+    QuiverDropCarried { session_id: u32, full_stack: bool }
+}
+
+/// Server-to-client packets.
+pub enum S2cPacket {
+    /// Open or refresh the client's `QuiverScreen` snapshot.
+    QuiverSync { session_id: u32, open_now: bool, state: QuiverMenuState }
+    /// Close the client's `QuiverScreen`.
+    QuiverClose { session_id: u32 }
+    /// Sync validated common `SwConfig`.
+    ConfigSync { cfg: SwConfig }
+    /// Sync active hold-to-use progress for `HudLoadState` (heavy crossbow).
+    UseState { item_hash: u64, ticks_used: u16, full_ticks: u16, offhand: bool }
+}
+
+/// Encodes a `C2sPacket` into a compact byte vector.
+pub fn encode_c2s(pkt: C2sPacket) -> Vec<u8> {
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(16u64)
+    b.push_byte(PROTO_VERSION)
+    match pkt {
+        .OpenQuiver => {
+            b.push_byte(1u8)
+        },
+        .CloseQuiver { session_id } => {
+            b.push_byte(2u8)
+            b.push_u32_le(session_id)
+        },
+        .QuiverClick { session_id, area, slot, kind } => {
+            b.push_byte(3u8)
+            b.push_u32_le(session_id)
+            b.push_byte(area)
+            b.push_byte(slot)
+            match kind {
+                .Left => { b.push_byte(0u8); b.push_byte(0u8) },
+                .Right => { b.push_byte(1u8); b.push_byte(0u8) },
+                .ShiftClick => { b.push_byte(2u8); b.push_byte(0u8) },
+                .PickupAllMatching => { b.push_byte(3u8); b.push_byte(0u8) },
+                .HotbarSwap { bar } => { b.push_byte(4u8); b.push_byte(bar) },
+                .DropOne => { b.push_byte(5u8); b.push_byte(0u8) },
+                .DropAll => { b.push_byte(6u8); b.push_byte(0u8) },
+                .OffhandSwap => { b.push_byte(7u8); b.push_byte(0u8) },
+            }
+        },
+        .QuiverSetCollect { session_id, enabled } => {
+            b.push_byte(4u8)
+            b.push_u32_le(session_id)
+            b.push_byte(if enabled { 1u8 } else { 0u8 })
+        },
+        .QuiverSetPriority { session_id, slot } => {
+            b.push_byte(5u8)
+            b.push_u32_le(session_id)
+            b.push_byte(slot)
+        },
+        .QuiverDropCarried { session_id, full_stack } => {
+            b.push_byte(6u8)
+            b.push_u32_le(session_id)
+            b.push_byte(if full_stack { 1u8 } else { 0u8 })
+        },
+    }
+    std.bytes.Bytes.into_vec(move b)
+}
+
+/// Decodes a `C2sPacket`, failing closed on any malformed or out-of-range byte.
+@budget(max_heap_allocs: 0)
+pub fn decode_c2s(raw: [u8]) -> Option<C2sPacket> {
+    if raw.len() < 2u64 || raw.len() > MAX_C2S_BYTES || raw[0u64] != PROTO_VERSION {
+        return .None
+    }
+    match raw[1u64] {
+        1u8 => {
+            if raw.len() != 2u64 { return .None }
+            .Some(.OpenQuiver)
+        },
+        2u8 => {
+            if raw.len() != 6u64 { return .None }
+            let sid: u32 = wire.get_u32_le(raw, 2u64)
+            if sid == 0u32 { return .None }
+            .Some(.CloseQuiver { session_id: sid })
+        },
+        3u8 => {
+            if raw.len() != 10u64 { return .None }
+            let sid: u32 = wire.get_u32_le(raw, 2u64)
+            let area: u8 = raw[6u64]
+            let slot: u8 = raw[7u64]
+            let kc: u8 = raw[8u64]
+            let arg: u8 = raw[9u64]
+            if sid == 0u32 { return .None }
+            if area == QAREA_QUIVER {
+                if slot.to_u64() >= QUIVER_MAX_SLOTS { return .None }
+            } else if area == QAREA_PLAYER {
+                if slot.to_u64() >= QPLAYER_COUNT { return .None }
+            } else {
+                return .None
+            }
+            let kind: QClickKind = match kc {
+                0u8 => { if arg != 0u8 { return .None }; .Left },
+                1u8 => { if arg != 0u8 { return .None }; .Right },
+                2u8 => { if arg != 0u8 { return .None }; .ShiftClick },
+                3u8 => { if arg != 0u8 { return .None }; .PickupAllMatching },
+                4u8 => { if arg > 8u8 { return .None }; .HotbarSwap { bar: arg } },
+                5u8 => { if arg != 0u8 { return .None }; .DropOne },
+                6u8 => { if arg != 0u8 { return .None }; .DropAll },
+                7u8 => { if arg != 0u8 { return .None }; .OffhandSwap },
+                _ => return .None,
+            }
+            .Some(.QuiverClick { session_id: sid, area, slot, kind })
+        },
+        4u8 => {
+            if raw.len() != 7u64 || raw[6u64] > 1u8 { return .None }
+            let sid: u32 = wire.get_u32_le(raw, 2u64)
+            if sid == 0u32 { return .None }
+            .Some(.QuiverSetCollect { session_id: sid, enabled: raw[6u64] == 1u8 })
+        },
+        5u8 => {
+            if raw.len() != 7u64 || raw[6u64].to_u64() >= QUIVER_MAX_SLOTS { return .None }
+            let sid: u32 = wire.get_u32_le(raw, 2u64)
+            if sid == 0u32 { return .None }
+            .Some(.QuiverSetPriority { session_id: sid, slot: raw[6u64] })
+        },
+        6u8 => {
+            if raw.len() != 7u64 || raw[6u64] > 1u8 { return .None }
+            let sid: u32 = wire.get_u32_le(raw, 2u64)
+            if sid == 0u32 { return .None }
+            .Some(.QuiverDropCarried { session_id: sid, full_stack: raw[6u64] == 1u8 })
+        },
+        _ => .None,
+    }
+}
+
+priv fn push_qstack(mut b: std.bytes.Bytes, s: QStack) {
+    if qstack_is_empty(s) {
+        b.push_u64_le(0u64)
+        b.push_u32_le(0u32)
+        b.push_u32_le(0u32)
+        b.push_u16_le(64u16)
+        b.push_u32_le(0u32)
+        b.push_u32_le(0u32)
+    } else {
+        b.push_u64_le(s.item_hash)
+        b.push_u32_le(s.meta_id)
+        b.push_u32_le(s.count)
+        b.push_u16_le(s.max_stack)
+        b.push_u32_le(s.damage)
+        b.push_u32_le(s.max_damage)
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn read_qstack(raw: [u8], off: u64) -> Option<QStack> {
+    if off + QSTACK_WIRE_BYTES > raw.len() { return .None }
+    let ih: u64 = wire.get_u64_le(raw, off)
+    let mid: u32 = wire.get_u32_le(raw, off + 8u64)
+    let cnt: u32 = wire.get_u32_le(raw, off + 12u64)
+    let ms: u16 = wire.get_u16_le(raw, off + 16u64)
+    let dmg: u32 = wire.get_u32_le(raw, off + 18u64)
+    let mdmg: u32 = wire.get_u32_le(raw, off + 22u64)
+    if ih == 0u64 || cnt == 0u32 {
+        return .Some(qstack_empty())
+    }
+    if cnt > VANILLA_MAX_STACK || mid == META_INVALID || ms == 0u16 || ms > 99u16 {
+        return .None
+    }
+    .Some(QStack { item_hash: ih, meta_id: mid, count: cnt, max_stack: ms, damage: dmg, max_damage: mdmg })
+}
+
+/// Encodes an `S2cPacket` into a byte vector.
+pub fn encode_s2c(pkt: S2cPacket) -> Vec<u8> {
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(1320u64)
+    b.push_byte(PROTO_VERSION)
+    match pkt {
+        .QuiverSync { session_id, open_now, state } => {
+            b.push_byte(1u8)
+            b.push_u32_le(session_id)
+            let fl: u8 = (if open_now { 1u8 } else { 0u8 })
+                | (if state.is_bolt { 2u8 } else { 0u8 })
+                | (if state.meta.ammo_collect { 4u8 } else { 0u8 })
+            b.push_byte(fl)
+            b.push_byte(state.quiver_idx)
+            b.push_byte(state.capacity)
+            b.push_byte(state.locked_player_idx)
+            b.push_byte(state.meta.priority_slot)
+            let i: u64 = 0u64
+            while i < QUIVER_MAX_SLOTS {
+                push_qstack(mut b, state.quiver[i])
+                i += 1u64
+            }
+            let j: u64 = 0u64
+            while j < QPLAYER_COUNT {
+                push_qstack(mut b, state.player[j])
+                j += 1u64
+            }
+            push_qstack(mut b, state.carried)
+        },
+        .QuiverClose { session_id } => {
+            b.push_byte(2u8)
+            b.push_u32_le(session_id)
+        },
+        .ConfigSync { cfg } => {
+            b.push_byte(3u8)
+            let enc: [u8; 108] = config_encode(cfg)
+            b.push_bytes(enc)
+        },
+        .UseState { item_hash, ticks_used, full_ticks, offhand } => {
+            b.push_byte(4u8)
+            b.push_u64_le(item_hash)
+            b.push_u16_le(ticks_used)
+            b.push_u16_le(full_ticks)
+            b.push_byte(if offhand { 1u8 } else { 0u8 })
+        },
+    }
+    std.bytes.Bytes.into_vec(move b)
+}
+
+/// Decodes an `S2cPacket`, failing closed on any malformed or out-of-range byte.
+pub fn decode_s2c(raw: [u8]) -> Option<S2cPacket> {
+    if raw.len() < 2u64 || raw.len() > MAX_S2C_BYTES || raw[0u64] != PROTO_VERSION {
+        return .None
+    }
+    match raw[1u64] {
+        1u8 => {
+            let want: u64 = 11u64 + (QUIVER_MAX_SLOTS + QPLAYER_COUNT + 1u64) * QSTACK_WIRE_BYTES
+            if raw.len() != want { return .None }
+            let sid: u32 = wire.get_u32_le(raw, 2u64)
+            let fl: u8 = raw[6u64]
+            let qidx: u8 = raw[7u64]
+            let cap: u8 = raw[8u64]
+            let locked: u8 = raw[9u64]
+            let prio: u8 = raw[10u64]
+            if sid == 0u32 || (fl & 0xF8u8) != 0u8 || qidx.to_u64() >= QUIVER_COUNT {
+                return .None
+            }
+            if cap != 4u8 && cap != 6u8 && cap != 9u8 && cap != 12u8 {
+                return .None
+            }
+            if locked != 255u8 && locked.to_u64() >= QPLAYER_COUNT {
+                return .None
+            }
+            if prio >= cap { return .None }
+            let st: QuiverMenuState = quiver_menu_new(qidx, locked)
+            st.capacity = cap
+            st.is_bolt = (fl & 2u8) != 0u8
+            st.meta.ammo_collect = (fl & 4u8) != 0u8
+            st.meta.priority_slot = prio
+            let off: u64 = 11u64
+            let i: u64 = 0u64
+            while i < QUIVER_MAX_SLOTS {
+                let .Some(qs) = read_qstack(raw, off) else { return .None }
+                st.quiver[i] = qs
+                off += QSTACK_WIRE_BYTES
+                i += 1u64
+            }
+            let j: u64 = 0u64
+            while j < QPLAYER_COUNT {
+                let .Some(ps) = read_qstack(raw, off) else { return .None }
+                st.player[j] = ps
+                off += QSTACK_WIRE_BYTES
+                j += 1u64
+            }
+            let .Some(car) = read_qstack(raw, off) else { return .None }
+            st.carried = car
+            .Some(.QuiverSync { session_id: sid, open_now: (fl & 1u8) != 0u8, state: move st })
+        },
+        2u8 => {
+            if raw.len() != 6u64 { return .None }
+            .Some(.QuiverClose { session_id: wire.get_u32_le(raw, 2u64) })
+        },
+        3u8 => {
+            if raw.len() != 2u64 + CFG_WIRE_BYTES { return .None }
+            let .Some(cfg) = config_decode(raw[2u64..raw.len()]) else { return .None }
+            .Some(.ConfigSync { cfg })
+        },
+        4u8 => {
+            if raw.len() != 15u64 || raw[14u64] > 1u8 { return .None }
+            .Some(.UseState {
+                item_hash: wire.get_u64_le(raw, 2u64)
+                ticks_used: wire.get_u16_le(raw, 10u64)
+                full_ticks: wire.get_u16_le(raw, 12u64)
+                offhand: raw[14u64] == 1u8
+            })
+        },
+        _ => .None,
+    }
+}

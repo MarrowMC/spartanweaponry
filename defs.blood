@@ -1,0 +1,379 @@
+namespace spartanweaponry
+
+// Declarative `MCNT` v1 content registration for Spartan Weaponry:
+// - 3 creative tabs (`basic`, `modded`, `arrows_bolts`) linked by `id_hash`
+// - 20 blocks (10 floor + 10 wall mob heads with exact shapes and `PUSH_POPPED`)
+// - 486 items (6 basic, 324 tiered melee, 4 club/cestus, 36 ranged, 72 throwing,
+//   11 arrows, 9 bolts, 8 quivers, 4 quiver parts, 1 dynamite, 1 weapon_oil, 10 heads)
+// - 1 mob effect (`ender_disruption`)
+// - 3 particles (`damage_boosted`, `damage_reduced`, `oil_damage_boosted`)
+// - 20 sound events (matching `assets/spartanweaponry/sounds.json`)
+// - 1 keybind (`access_quiver`, default `GLFW_KEY_I` = 73)
+// - 1 custom advancement criterion trigger (`brew_oil`)
+
+/// GLFW key code for `I` (default `access_quiver` binding).
+pub const GLFW_KEY_I: u16 = 73u16
+
+priv fn plain_item_def(max_stack: u16, rarity: u8, category: u8, flags: u32) -> content.ItemDef {
+    content.ItemDef {
+        id_hash: 0u64
+        name_off: 0u32
+        name_len: 0u32
+        max_stack
+        durability: 0u32
+        rarity
+        category
+        attack_dmg: 0.0f32
+        attack_speed: 0.0f32
+        mining_speed: 1.0f32
+        harvest_tier: 0u8
+        enchantability: 0u16
+        armor_slot: content.ARMOR_NONE
+        armor_pts: 0.0f32
+        toughness: 0.0f32
+        knockback_res: 0.0f32
+        energy_cap: 0u64
+        nutrition: 0u16
+        saturation: 0.0f32
+        flags
+        block_id: 0u32
+        model_id: 0u32
+        tab_id: content.CREATIVE_TAB_UNASSIGNED
+    }
+}
+
+priv fn register_weapon_item(
+    mut b: content.ContentPackBuilder,
+    path: str,
+    arch_id: u8,
+    mat_id: u8,
+) {
+    let a: ArchetypeSpec = archetype_spec(arch_id)
+    let m: MaterialSpec = material_spec(mat_id)
+    let tab: str = if m.modded { "modded" } else { "basic" }
+    let flags: u32 = if m.fireproof { content.ITEM_FIREPROOF } else { 0u32 }
+    let ex: content.ItemExtras = content.item_extras_empty()
+    ex.repair_id = m.repair_tag.clone()
+
+    if a.wtype == WTYPE_RANGED {
+        let dur: u32 = if arch_id == ARCH_LONGBOW { m.durability * 2u32 } else { m.durability }
+        let d: content.ItemDef = plain_item_def(1u16, content.RARITY_COMMON, content.ITEM_BOW, flags)
+        d.durability = dur
+        d.enchantability = m.enchantability
+        ex.continuous_use_ticks = USE_DURATION_HOLD
+        if arch_id == ARCH_LONGBOW {
+            ex.use_anim = content.USE_ANIM_BOW
+        } else {
+            ex.use_anim = content.USE_ANIM_CROSSBOW
+            ex.flags = ex.flags | content.MITX_FLAG_NO_REEQUIP_ANIM
+        }
+        content.ContentPackBuilder.add_item_in_tab(mut b, MOD_ID, path, d, MOD_ID, tab)
+        let _ = content.ContentPackBuilder.set_item_extras(mut b, MOD_ID, path, ex)
+        return
+    }
+
+    let total_dmg: f32 = (m.base_damage * a.damage_mult) + a.base_damage
+    let speed_delta: f32 = a.speed - 4.0f32
+    let wflags: u32 = flags | content.ITEM_NO_CREATIVE_BREAK
+    let d: content.ItemDef = plain_item_def(1u16, content.RARITY_COMMON, content.ITEM_WEAPON, wflags)
+    d.attack_dmg = total_dmg
+    d.attack_speed = speed_delta
+    d.enchantability = m.enchantability
+    d.harvest_tier = m.harvest_tier
+    ex.flags = ex.flags | content.MITX_FLAG_NO_CREATIVE_DESTROY
+
+    if a.wtype == WTYPE_THROWING {
+        let qdur: u32 = m.durability / 4u32
+        d.durability = if qdur < 1u32 { 1u32 } else { qdur }
+        d.mining_speed = if a.bladed { 1.5f32 } else { 1.0f32 }
+        ex.continuous_use_ticks = USE_DURATION_HOLD
+        ex.use_anim = content.USE_ANIM_TRIDENT
+        // Per-ammo melee wear is handled in `on_combat_damage` so breaking 1 unit does not destroy the whole stack.
+        ex.flags = ex.flags | content.MITX_FLAG_NO_REEQUIP_ANIM | content.MITX_FLAG_HAS_WEAPON_DAMAGE
+        ex.weapon_damage_per_attack = 0u8
+    } else {
+        d.durability = m.durability
+        if (a.traits & TRAIT_VERSATILE_AXE) != 0u64 {
+            d.mining_speed = m.speed
+            ex.mineable_tag = "minecraft:mineable/axe"
+            ex.flags = ex.flags | content.MITX_FLAG_HAS_TOOL_DAMAGE | content.MITX_FLAG_HAS_WEAPON_DAMAGE
+            ex.tool_damage_per_block = 2u8
+            ex.weapon_damage_per_attack = 1u8
+        } else if a.bladed {
+            d.mining_speed = 1.5f32
+        } else {
+            d.mining_speed = 1.0f32
+        }
+        if (a.traits & TRAIT_KNOCKBACK) != 0u64 {
+            ex.flags = ex.flags | content.MITX_FLAG_HAS_ATTACK_KNOCKBACK
+            ex.attack_knockback_milli = 1000i16
+        }
+        if (a.traits & TRAIT_BLOCK_MELEE) != 0u64 {
+            ex.continuous_use_ticks = USE_DURATION_HOLD
+            ex.use_anim = content.USE_ANIM_BLOCK
+        } else if (a.traits & TRAIT_THROWABLE) != 0u64 {
+            ex.continuous_use_ticks = USE_DURATION_HOLD
+            ex.use_anim = content.USE_ANIM_TRIDENT
+        }
+        if a.oilable {
+            // Avoid re-equip bobbing every time an oil charge decrements on hit.
+            ex.flags = ex.flags | content.MITX_FLAG_NO_REEQUIP_ANIM
+        }
+        if (a.traits & (TRAIT_HAMMER_SLAM | TRAIT_HARVESTER)) != 0u64 {
+            d.flags = d.flags | content.ITEM_USE_ON_HOOK
+        }
+    }
+
+    content.ContentPackBuilder.add_item_in_tab(mut b, MOD_ID, path, d, MOD_ID, tab)
+    let _ = content.ContentPackBuilder.set_item_extras(mut b, MOD_ID, path, ex)
+}
+
+priv fn register_sound(mut b: content.ContentPackBuilder, path: str, subtitle: str) {
+    let sd: content.SoundDef = content.SoundDef {
+        id_hash: 0u64
+        name_off: 0u32
+        name_len: 0u32
+        subtitle_off: 0u32
+        subtitle_len: 0u32
+        volume: 1.0f32
+        pitch: 1.0f32
+        range: 16.0f32
+        flags: 0u32
+    }
+    content.ContentPackBuilder.add_sound(mut b, MOD_ID, path, subtitle, sd)
+}
+
+priv fn register_particle(mut b: content.ContentPackBuilder, path: str, rgba: u32) {
+    let pd: content.ParticleDef = content.ParticleDef {
+        id_hash: 0u64
+        name_off: 0u32
+        name_len: 0u32
+        color_rgba: rgba
+        size: 0.12f32
+        gravity: 0.5f32
+        lifetime_ticks: 8u16
+        tex_id: 0u32
+        flags: 0u32
+    }
+    content.ContentPackBuilder.add_particle(mut b, MOD_ID, path, pd)
+}
+
+/// Registers all Spartan Weaponry `MCNT` v1 definitions into `b`.
+pub fn register_content(mut b: content.ContentPackBuilder) {
+    // 1. Creative tabs (always linked by id_hash so multi-mod packs never drift).
+    let t0: content.CreativeTabDef = content.CreativeTabDef {
+        id_hash: 0u64, name_off: 0u32, name_len: 0u32, title_off: 0u32, title_len: 0u32,
+        icon_item_id: content.CREATIVE_TAB_ICON_NONE, sort_order: 0u16, flags: 0u16,
+    }
+    let t1: content.CreativeTabDef = content.CreativeTabDef {
+        id_hash: 0u64, name_off: 0u32, name_len: 0u32, title_off: 0u32, title_len: 0u32,
+        icon_item_id: content.CREATIVE_TAB_ICON_NONE, sort_order: 1u16, flags: 0u16,
+    }
+    let t2: content.CreativeTabDef = content.CreativeTabDef {
+        id_hash: 0u64, name_off: 0u32, name_len: 0u32, title_off: 0u32, title_len: 0u32,
+        icon_item_id: content.CREATIVE_TAB_ICON_NONE, sort_order: 2u16, flags: 0u16,
+    }
+    content.ContentPackBuilder.add_creative_tab_with_icon(
+        mut b, MOD_ID, "basic", "itemGroup.spartanweaponry.basic", t0, MOD_ID, "diamond_longsword",
+    )
+    content.ContentPackBuilder.add_creative_tab_with_icon(
+        mut b, MOD_ID, "modded", "itemGroup.spartanweaponry.modded", t1, MOD_ID, "bronze_greatsword",
+    )
+    content.ContentPackBuilder.add_creative_tab_with_icon(
+        mut b, MOD_ID, "arrows_bolts", "itemGroup.spartanweaponry.arrows_bolts", t2, MOD_ID, "diamond_arrow",
+    )
+
+    // 2. Mob head blocks (10 floor + 10 wall).
+    let hi: u64 = 0u64
+    while hi < HEAD_COUNT {
+        let hs: HeadSpec = head_spec(hi.to_u8())
+        let bflags: u32 = content.BLK_TICKLESS | content.BLK_SUB_BOX_SHAPE | content.BLK_NO_SUFFOCATE | content.BLK_NO_REDSTONE_CONDUCT
+        let bd: content.BlockDef = content.BlockDef {
+            id_hash: 0u64, name_off: 0u32, name_len: 0u32,
+            hardness: 1.0f32, blast_res: 1.0f32, light_level: 0u8,
+            min_tool_tier: 0u8, tool_kind_mask: 0u16,
+            render_layer: content.RENDER_CUTOUT,
+            flags: bflags, state_bits: content.STATE_FACING,
+            model_id: 0u32, loot_table_id: 0u32, map_color: 0u32,
+        }
+        let floor_box: content.BlockShapeBox = content.BlockShapeBox {
+            min_x: hs.min_xz, min_y: 0u8, min_z: hs.min_xz,
+            max_x: hs.max_xz, max_y: hs.max_y, max_z: hs.max_xz,
+        }
+        content.ContentPackBuilder.add_block_with_shape(mut b, MOD_ID, hs.path, bd, floor_box)
+        let fex: content.BlockExtras = content.block_extras_default()
+        fex.push_reaction = content.PUSH_POPPED
+        fex.flags = content.MBLX_PROPAGATES_SKYLIGHT
+        let _ = content.ContentPackBuilder.set_block_extras(mut b, MOD_ID, hs.path, fex)
+
+        let wall_max_y: u8 = if hs.max_y > 12u8 { 16u8 } else { 4u8 + hs.max_y }
+        let wall_box: content.BlockShapeBox = content.BlockShapeBox {
+            min_x: 4u8, min_y: 4u8, min_z: 8u8,
+            max_x: 12u8, max_y: wall_max_y, max_z: 16u8,
+        }
+        content.ContentPackBuilder.add_block_with_shape(mut b, MOD_ID, hs.wall_path, bd, wall_box)
+        let wex: content.BlockExtras = content.block_extras_default()
+        wex.push_reaction = content.PUSH_POPPED
+        wex.flags = content.MBLX_PROPAGATES_SKYLIGHT
+        wex.clone_item_hash = content.id_hash(MOD_ID, hs.path)
+        let _ = content.ContentPackBuilder.set_block_extras(mut b, MOD_ID, hs.wall_path, wex)
+        hi += 1u64
+    }
+
+    // 3. Basic crafting components (6).
+    let bi: u64 = 0u64
+    while bi < 6u64 {
+        let p: str = basic_item_path(bi.to_u8())
+        content.ContentPackBuilder.add_item_in_tab(
+            mut b, MOD_ID, p, plain_item_def(64u16, content.RARITY_COMMON, content.ITEM_PLAIN, 0u32), MOD_ID, "basic",
+        )
+        bi += 1u64
+    }
+
+    // 4. Weapons (24 tiered * 18 materials = 432, plus 4 club/cestus = 436).
+    let archs: [u8; 24] = tiered_archetype_ids()
+    let m_mats: [u8; 18] = melee_material_ids()
+    let r_mats: [u8; 18] = ranged_material_ids()
+    let ai_idx: u64 = 0u64
+    while ai_idx < 24u64 {
+        let aid: u8 = archs[ai_idx]
+        let a: ArchetypeSpec = archetype_spec(aid)
+        let is_ranged: bool = a.wtype == WTYPE_RANGED
+        let mi: u64 = 0u64
+        while mi < 18u64 {
+            let mid: u8 = if is_ranged { r_mats[mi] } else { m_mats[mi] }
+            let m: MaterialSpec = material_spec(mid)
+            let p: str = "${m.prefix}_${a.suffix}"
+            register_weapon_item(mut b, p, aid, mid)
+            mi += 1u64
+        }
+        // Place clubs & cestus right after greatswords, matching upstream `ModCreativeTabs.BASIC`.
+        if aid == ARCH_GREATSWORD {
+            register_weapon_item(mut b, "wooden_club", ARCH_CLUB, MAT_WOOD)
+            register_weapon_item(mut b, "studded_club", ARCH_CLUB, MAT_IRON)
+            register_weapon_item(mut b, "cestus", ARCH_CESTUS, MAT_LEATHER)
+            register_weapon_item(mut b, "studded_cestus", ARCH_CESTUS, MAT_IRON)
+        }
+        ai_idx += 1u64
+    }
+
+    // 5. Arrows (11) & Bolts (9) -> `arrows_bolts` tab.
+    let am: u64 = 0u64
+    while am < AMMO_COUNT {
+        let sp: AmmoSpec = ammo_spec(am.to_u8())
+        let aflags: u32 = if sp.path.contains("netherite") { content.ITEM_FIREPROOF } else { 0u32 }
+        content.ContentPackBuilder.add_item_in_tab(
+            mut b, MOD_ID, sp.path, plain_item_def(64u16, content.RARITY_COMMON, content.ITEM_PLAIN, aflags), MOD_ID, "arrows_bolts",
+        )
+        am += 1u64
+    }
+
+    // 6. Quivers (8).
+    let qi: u64 = 0u64
+    while qi < QUIVER_COUNT {
+        let qs: QuiverSpec = quiver_spec(qi.to_u8())
+        let qflags: u32 = content.ITEM_NO_CONTAINER_NEST | content.ITEM_CONSUME_USE_CLIENT
+        let qd: content.ItemDef = plain_item_def(1u16, content.RARITY_COMMON, content.ITEM_PLAIN, qflags)
+        content.ContentPackBuilder.add_item_in_tab(mut b, MOD_ID, qs.path, qd, MOD_ID, "basic")
+        let qex: content.ItemExtras = content.item_extras_empty()
+        qex.flags = content.MITX_FLAG_NO_CONTAINER_NEST | content.MITX_FLAG_NO_REEQUIP_ANIM
+        let _ = content.ContentPackBuilder.set_item_extras(mut b, MOD_ID, qs.path, qex)
+        qi += 1u64
+    }
+
+    // 7. Quiver upgrade parts (4).
+    content.ContentPackBuilder.add_item_in_tab(
+        mut b, MOD_ID, "quiver_compartment", plain_item_def(64u16, content.RARITY_UNCOMMON, content.ITEM_UPGRADE, 0u32), MOD_ID, "basic",
+    )
+    let bri: u64 = 6u64
+    while bri < BASIC_COUNT {
+        let p: str = basic_item_path(bri.to_u8())
+        let bf: u32 = if bri == 8u64 { content.ITEM_FIREPROOF } else { 0u32 }
+        content.ContentPackBuilder.add_item_in_tab(
+            mut b, MOD_ID, p, plain_item_def(64u16, content.RARITY_COMMON, content.ITEM_PLAIN, bf), MOD_ID, "basic",
+        )
+        bri += 1u64
+    }
+
+    // 8. Dynamite (1) & Weapon Oil (1).
+    content.ContentPackBuilder.add_item_in_tab(
+        mut b, MOD_ID, "dynamite", plain_item_def(64u16, content.RARITY_COMMON, content.ITEM_PLAIN, content.ITEM_CONSUME_USE_CLIENT), MOD_ID, "basic",
+    )
+    content.ContentPackBuilder.add_item_in_tab(
+        mut b, MOD_ID, "weapon_oil", plain_item_def(6u16, content.RARITY_COMMON, content.ITEM_PLAIN, content.ITEM_CONSUME_USE_CLIENT), MOD_ID, "basic",
+    )
+    let oex: content.ItemExtras = content.item_extras_empty()
+    oex.craft_remainder = "minecraft:glass_bottle"
+    let _ = content.ContentPackBuilder.set_item_extras(mut b, MOD_ID, "weapon_oil", oex)
+
+    // 9. Mob head block-items (10, wearable in HEAD slot, unswappable on RMB so RMB places the block).
+    let hii: u64 = 0u64
+    while hii < HEAD_COUNT {
+        let hs: HeadSpec = head_spec(hii.to_u8())
+        let hd: content.ItemDef = plain_item_def(64u16, content.RARITY_UNCOMMON, content.ITEM_BLOCK_ITEM, 0u32)
+        hd.armor_slot = content.ARMOR_HEAD
+        content.ContentPackBuilder.add_item_in_tab(mut b, MOD_ID, hs.path, hd, MOD_ID, "basic")
+        let hex: content.ItemExtras = content.item_extras_empty()
+        hex.flags = content.MITX_FLAG_EQUIP_UNSWAPPABLE
+        let _ = content.ContentPackBuilder.set_item_extras(mut b, MOD_ID, hs.path, hex)
+        hii += 1u64
+    }
+
+    // 10. Mob effect (`ender_disruption`).
+    let eff: content.EffectDef = content.EffectDef {
+        id_hash: 0u64, name_off: 0u32, name_len: 0u32,
+        color_rgba: 0x4080_80FFu32,
+        category: content.EFF_HARMFUL,
+        is_instant: false,
+        tick_interval: 0u32,
+        flags: 0u32,
+    }
+    content.ContentPackBuilder.add_effect(mut b, MOD_ID, "ender_disruption", eff)
+
+    // 11. Particles (3, exact upstream RGB tints).
+    register_particle(mut b, "damage_boosted", 0x80FF_33FFu32)
+    register_particle(mut b, "damage_reduced", 0x8033_80FFu32)
+    register_particle(mut b, "oil_damage_boosted", 0xFFBF_40FFu32)
+
+    // 12. Sound events (20).
+    register_sound(mut b, "boomerang_bounce", "subtitle.spartanweaponry.boomerang_bounce")
+    register_sound(mut b, "boomerang_fly", "subtitle.spartanweaponry.boomerang_fly")
+    register_sound(mut b, "boomerang_hit_ground", "subtitle.spartanweaponry.boomerang_hit_ground")
+    register_sound(mut b, "boomerang_hit_mob", "subtitle.spartanweaponry.boomerang_hit_mob")
+    register_sound(mut b, "boomerang_throw", "subtitle.spartanweaponry.boomerang_throw")
+    register_sound(mut b, "hammer_slams_into_ground", "subtitle.spartanweaponry.hammer_slams_into_ground")
+    register_sound(mut b, "javelin_hit_ground", "subtitle.spartanweaponry.javelin_hit_ground")
+    register_sound(mut b, "javelin_hit_mob", "subtitle.spartanweaponry.javelin_hit_mob")
+    register_sound(mut b, "javelin_throw", "subtitle.spartanweaponry.javelin_throw")
+    register_sound(mut b, "oil_applied", "subtitle.spartanweaponry.oil_applied")
+    register_sound(mut b, "throwing_knife_hit_ground", "subtitle.spartanweaponry.throwing_knife_hit_ground")
+    register_sound(mut b, "throwing_knife_hit_mob", "subtitle.spartanweaponry.throwing_knife_hit_mob")
+    register_sound(mut b, "throwing_knife_throw", "subtitle.spartanweaponry.throwing_knife_throw")
+    register_sound(mut b, "throwing_weapon_hit_ground", "subtitle.spartanweaponry.thrown_weapon_hit_ground")
+    register_sound(mut b, "throwing_weapon_hit_mob", "subtitle.spartanweaponry.thrown_weapon_hit_mob")
+    register_sound(mut b, "throwing_weapon_loyalty_return", "subtitle.spartanweaponry.throwing_weapon_loyalty_return")
+    register_sound(mut b, "throwing_weapon_throw", "subtitle.spartanweaponry.thrown_weapon_throw")
+    register_sound(mut b, "tomahawk_hit_ground", "subtitle.spartanweaponry.tomahawk_hit_ground")
+    register_sound(mut b, "tomahawk_hit_mob", "subtitle.spartanweaponry.tomahawk_hit_mob")
+    register_sound(mut b, "tomahawk_throw", "subtitle.spartanweaponry.tomahawk_throw")
+
+    // 13. Keybind (`access_quiver`, default `I`).
+    let kb: content.KeybindDef = content.KeybindDef {
+        id_hash: 0u64, name_off: 0u32, name_len: 0u32,
+        category_off: 0u32, category_len: 0u32,
+        default_key: GLFW_KEY_I,
+        mod_mask: 0u16,
+        context: content.KEYCTX_INGAME,
+    }
+    content.ContentPackBuilder.add_keybind(mut b, MOD_ID, "access_quiver", "spartanweaponry:spartanweaponry", kb)
+
+    // 14. Custom advancement criterion trigger (`brew_oil`).
+    content.ContentPackBuilder.add_criterion_trigger(mut b, MOD_ID, "brew_oil")
+}
+
+/// Builds and returns the serialized `MCNT` v1 content pack bytes for `spartanweaponry`.
+pub fn build_content_pack() -> Vec<u8> {
+    let b: content.ContentPackBuilder = content.ContentPackBuilder.new()
+    register_content(mut b)
+    content.ContentPackBuilder.finish(move b)
+}

@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "group": "spartanweaponry:warhammer",
+  "key": {
+    "#": "#c:gems/diamond",
+    "|": "spartanweaponry:handle"
+  },
+  "pattern": [
+    " #",
+    "##",
+    " |"
+  ],
+  "result": {
+    "id": "spartanweaponry:diamond_warhammer"
+  }
+}

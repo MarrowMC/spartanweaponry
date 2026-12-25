@@ -1,0 +1,37 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_the_recipe": {
+      "trigger": "minecraft:recipe_unlocked",
+      "conditions": {
+        "recipes": "spartanweaponry:rotten_flesh_from_zombie_variants_head"
+      }
+    },
+    "has_zombified_piglin_head": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": [
+              "spartanweaponry:zombified_piglin_head",
+              "spartanweaponry:husk_head",
+              "spartanweaponry:drowned_head"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "requirements": [
+    [
+      "has_zombified_piglin_head",
+      "has_the_recipe"
+    ]
+  ],
+  "rewards": {
+    "recipes": [
+      "spartanweaponry:rotten_flesh_from_zombie_variants_head"
+    ]
+  },
+  "sends_telemetry_event": false
+}

@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "#": "#c:ingots/iron",
+    "F": "#c:feathers",
+    "|": "#c:rods/wooden"
+  },
+  "pattern": [
+    "#",
+    "|",
+    "F"
+  ],
+  "result": {
+    "id": "spartanweaponry:iron_arrow",
+    "count": 4
+  }
+}

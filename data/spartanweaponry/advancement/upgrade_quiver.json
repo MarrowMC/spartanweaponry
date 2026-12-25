@@ -1,0 +1,36 @@
+{
+  "parent": "spartanweaponry:small_quiver",
+  "display": {
+    "announce_to_chat": true,
+    "description": {
+      "translate": "advancement.spartanweaponry.upgrade_quiver.desc"
+    },
+    "frame": "task",
+    "hidden": false,
+    "icon": {
+      "id": "spartanweaponry:large_arrow_quiver"
+    },
+    "show_toast": true,
+    "title": {
+      "translate": "advancement.spartanweaponry.upgrade_quiver.title"
+    }
+  },
+  "criteria": {
+    "has_upgraded_quiver": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "#spartanweaponry:upgraded_quivers"
+          }
+        ]
+      }
+    }
+  },
+  "requirements": [
+    [
+      "has_upgraded_quiver"
+    ]
+  ],
+  "sends_telemetry_event": false
+}

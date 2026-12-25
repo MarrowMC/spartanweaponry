@@ -1,0 +1,47 @@
+{
+  "display": {
+    "announce_to_chat": false,
+    "background": "minecraft:gui/advancements/backgrounds/stone",
+    "description": {
+      "translate": "advancement.spartanweaponry.root.desc"
+    },
+    "frame": "task",
+    "hidden": false,
+    "icon": {
+      "id": "spartanweaponry:diamond_longsword"
+    },
+    "show_toast": false,
+    "title": {
+      "translate": "advancement.spartanweaponry.root.title"
+    }
+  },
+  "criteria": {
+    "has_handle": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "spartanweaponry:handle"
+          }
+        ]
+      }
+    },
+    "has_pole": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "spartanweaponry:pole"
+          }
+        ]
+      }
+    }
+  },
+  "requirements": [
+    [
+      "has_handle",
+      "has_pole"
+    ]
+  ],
+  "sends_telemetry_event": false
+}

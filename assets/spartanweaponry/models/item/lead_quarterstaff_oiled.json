@@ -1,0 +1,7 @@
+{
+  "parent": "spartanweaponry:item/base/quarterstaff",
+  "textures": {
+    "layer0": "spartanweaponry:item/lead_quarterstaff",
+    "layer1": "spartanweaponry:item/coating/quarterstaff"
+  }
+}

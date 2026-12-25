@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "#c:ingots/netherite",
+    "spartanweaponry:diamond_arrow",
+    "spartanweaponry:diamond_arrow",
+    "spartanweaponry:diamond_arrow",
+    "spartanweaponry:diamond_arrow",
+    "spartanweaponry:diamond_arrow",
+    "spartanweaponry:diamond_arrow",
+    "spartanweaponry:diamond_arrow",
+    "spartanweaponry:diamond_arrow"
+  ],
+  "result": {
+    "id": "spartanweaponry:netherite_arrow",
+    "count": 8
+  }
+}

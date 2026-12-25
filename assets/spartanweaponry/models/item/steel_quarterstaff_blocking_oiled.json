@@ -1,0 +1,7 @@
+{
+  "parent": "spartanweaponry:item/base/quarterstaff_blocking",
+  "textures": {
+    "layer0": "spartanweaponry:item/steel_quarterstaff",
+    "layer1": "spartanweaponry:item/coating/quarterstaff"
+  }
+}

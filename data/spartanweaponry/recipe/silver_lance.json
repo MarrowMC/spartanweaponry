@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "group": "spartanweaponry:lance",
+  "key": {
+    "#": "#c:ingots/silver",
+    "/": "spartanweaponry:pole",
+    "|": "spartanweaponry:handle"
+  },
+  "pattern": [
+    "  #",
+    "#/ ",
+    "|# "
+  ],
+  "result": {
+    "id": "spartanweaponry:silver_lance"
+  }
+}

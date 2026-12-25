@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "group": "spartanweaponry:battle_hammer",
+  "key": {
+    "#": "#minecraft:planks",
+    "|": "spartanweaponry:handle"
+  },
+  "pattern": [
+    "###",
+    "###",
+    " | "
+  ],
+  "result": {
+    "id": "spartanweaponry:wooden_battle_hammer"
+  }
+}

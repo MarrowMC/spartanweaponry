@@ -1,0 +1,7 @@
+{
+  "parent": "spartanweaponry:item/base/greatsword",
+  "textures": {
+    "layer0": "spartanweaponry:item/platinum_greatsword",
+    "layer1": "spartanweaponry:item/coating/greatsword"
+  }
+}

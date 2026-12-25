@@ -1,0 +1,12 @@
+{
+  "wants": {
+    "id": "minecraft:emerald",
+    "count": 4
+  },
+  "gives": {
+    "id": "spartanweaponry:diamond_quarterstaff"
+  },
+  "max_uses": 5,
+  "xp": 20,
+  "reputation_discount": 0.2
+}

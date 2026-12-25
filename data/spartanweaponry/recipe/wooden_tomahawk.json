@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "group": "spartanweaponry:tomahawk",
+  "key": {
+    "#": "#minecraft:planks",
+    "|": "spartanweaponry:handle"
+  },
+  "pattern": [
+    "|#",
+    " #"
+  ],
+  "result": {
+    "id": "spartanweaponry:wooden_tomahawk"
+  }
+}

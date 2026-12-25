@@ -1,0 +1,12 @@
+{
+  "wants": {
+    "id": "minecraft:emerald",
+    "count": 5
+  },
+  "gives": {
+    "id": "spartanweaponry:iron_greatsword"
+  },
+  "max_uses": 5,
+  "xp": 10,
+  "reputation_discount": 0.2
+}

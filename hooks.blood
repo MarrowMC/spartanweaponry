@@ -1,0 +1,2083 @@
+namespace spartanweaponry
+
+// Marrow SDK v3 lifecycle, combat, item, block, crafting, loot, command,
+// networking, HUD, tooltip, and wearable hooks for `spartanweaponry`.
+//
+// `LiveState` is always heap-allocated behind `std.Box<LiveState>` inside
+// `marrow.StateLease` to keep hook stack frames well below the 1 MiB Windows
+// JVM render-thread stack limit.
+
+priv const NET_RECV_CAP: u64 = 32u64
+priv const RATE_LIMIT_MAX: u16 = 32u16
+priv const RATE_LIMIT_WINDOW: u64 = 20u64
+
+/// Per-player server-side C2S rate-limit bucket.
+@derive(Copy, Eq)
+pub struct RateBucket {
+    /// Player entity ID.
+    pub player_id: u32
+    /// Window start tick.
+    pub window_tick: u64
+    /// Packets accepted in current window.
+    pub count: u16
+}
+
+/// Per-player server-side tracked hands, attributes, and active hold-to-use state.
+@derive(Copy, Eq)
+pub struct PlayerTrack {
+    /// Player entity ID.
+    pub player_id: u32
+    /// True once `last_main` / `last_off` have been initialized.
+    pub seen: bool
+    /// Previous tick main-hand item hash.
+    pub last_main: u64
+    /// Previous tick off-hand item hash.
+    pub last_off: u64
+    /// Currently applied reach bonus (`0.0` when removed).
+    pub applied_reach: f64
+    /// Currently applied sweep ratio (`0.0` when removed).
+    pub applied_sweep: f64
+    /// Currently applied attack-speed `ADD_MULTIPLIED_BASE` (`0.0` when removed).
+    pub applied_speed: f64
+    /// Currently active hold-to-use item hash (`0` when not using).
+    pub using_hash: u64
+    /// Hand ordinal (`0` main, `1` off) of active hold-to-use.
+    pub using_hand: u8
+    /// Server tick when `EV_FLAG_ITEM_USE_TICK` was last observed.
+    pub using_last_tick: u64
+    /// True while blocking with a `MeleeBlock` weapon (parrying dagger, non-sneaking).
+    pub blocking_melee: bool
+    /// Last crossbow loading sound stage played (`0` none, `1` start, `2` mid).
+    pub xbow_sound_stage: u8
+    /// Tick when `mining_fatigue` was last applied for `TwoHanded`.
+    pub last_fatigue_tick: u64
+}
+
+/// Per-player server-authoritative open quiver session (session-only).
+pub struct ServerQuiverSession {
+    /// Unique non-zero session ID.
+    pub session_id: u32
+    /// Owning player entity ID.
+    pub player_id: u32
+    /// Backing quiver item hash.
+    pub quiver_hash: u64
+    /// Backing quiver location (player slot or `accessories` slot).
+    pub loc: QuiverLoc
+    /// Authoritative menu state.
+    pub menu: QuiverMenuState
+}
+
+/// Complete boxed runtime state of `spartanweaponry`.
+pub struct LiveState {
+    /// Precomputed sorted item catalog and canonical hashes.
+    pub cat: Catalog
+    /// Active validated configuration.
+    pub cfg: SwConfig
+    /// Server tick counter.
+    pub server_tick: u64
+    /// Next non-zero quiver session ID.
+    pub next_session_id: u32
+    /// Deterministic PRNG state.
+    pub rng: u64
+    /// True once `accessories.api.v1` quiver specs were registered.
+    pub acc_specs_done: bool
+    /// True when config was edited and needs saving.
+    pub cfg_dirty: bool
+    /// Per-player server tracking records.
+    pub tracks: Vec<PlayerTrack>
+    /// Active server-side open quiver sessions.
+    pub sessions: Vec<ServerQuiverSession>
+    /// Per-player C2S rate-limit buckets.
+    pub rates: Vec<RateBucket>
+    /// Cached `minecraft:item` ID map for client `ItemView`s.
+    pub item_ids: ItemIdCache
+    /// Session-only client UI state.
+    pub ui: ClientUiState
+    /// Last server-sent message (for deterministic `SimHost` verification).
+    pub last_msg: str
+}
+
+/// Constructs a fresh `LiveState`.
+pub fn live_state_new() -> LiveState {
+    LiveState {
+        cat: build_catalog()
+        cfg: config_default()
+        server_tick: 0u64
+        next_session_id: 1u32
+        rng: 0x5357_3332_3100_2026u64
+        acc_specs_done: false
+        cfg_dirty: false
+        tracks: Vec.new<PlayerTrack>()
+        sessions: Vec.new<ServerQuiverSession>()
+        rates: Vec.new<RateBucket>()
+        item_ids: item_id_cache_new()
+        ui: client_ui_new()
+        last_msg: ""
+    }
+}
+
+priv fn claim_state() -> Option<marrow.StateLease<std.Box<LiveState>>> needs { marrow.Core } {
+    marrow.state_claim<std.Box<LiveState>>(|| std.Box.new<LiveState>(live_state_new()))
+}
+
+priv fn release_state(move lease: marrow.StateLease<std.Box<LiveState>>) {
+    marrow.state_release<std.Box<LiveState>>(move lease)
+}
+
+@budget(max_heap_allocs: 0)
+priv fn entity_id_of_u32(id: u32) -> ai.EntityId {
+    if id == 0u32 { ai.ENTITY_NULL } else { ai.EntityId { bits: (1u64 << 32u64) | id.to_u64() } }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn stack_meta(h: marrow.StackHandle) -> u32 {
+    let m: u32 = (h.aux_val & 0xFFFF_FFFFu64).to_u32()
+    if m == META_INVALID { 0u32 } else { m }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn make_handle(item_hash: u64, count: u32, meta_id: u32) -> marrow.StackHandle {
+    if item_hash == 0u64 || count == 0u32 {
+        return marrow.stack_handle_empty()
+    }
+    marrow.StackHandle {
+        key: resource.key_from_bits(item_hash)
+        amount: count.to_i64()
+        aux_val: (if meta_id == META_INVALID { 0u32 } else { meta_id }).to_u64()
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn mc_slot_for_qplayer(idx: u64) -> u16 {
+    if idx == QPLAYER_OFFHAND { SLOT_OFFHAND } else { idx.to_u16() }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn qplayer_for_mc_slot(slot: u16) -> u8 {
+    if slot == SLOT_OFFHAND { QPLAYER_OFFHAND.to_u8() }
+    else if slot < 36u16 { slot.to_u8() }
+    else { 255u8 }
+}
+
+priv fn hand_slot(player_id: u32, hand: u8) -> u16 needs { marrow.WorldRead } {
+    if hand == 1u8 { return SLOT_OFFHAND }
+    let sel: u32 = marrow.WorldRead.player_selected_slot(player_id.to_u64())
+    if sel <= 8u32 { sel.to_u16() } else { 0u16 }
+}
+
+priv fn read_player_qstack(player_id: u32, mc_slot: u16) -> QStack needs { marrow.WorldRead } {
+    let h: marrow.StackHandle = marrow.WorldRead.player_slot_get(player_id, mc_slot)
+    if marrow.stack_handle_is_empty(h) { return qstack_empty() }
+    if marrow.WorldRead.player_item_details(player_id, mc_slot) is .Some(det) {
+        return qstack_from_handle(h, det.max_stack, det.damage, det.max_damage)
+    }
+    qstack_from_handle(h, 64u32, 0u32, 0u32)
+}
+
+priv fn read_quiver_slots(meta_id: u32, cap: u8) -> [QStack; 12] needs { marrow.WorldRead } {
+    let out: [QStack; 12] = [qstack_empty(); 12]
+    if meta_id == 0u32 || meta_id == META_INVALID { return out }
+    let empty_cs: marrow.ContainerSlot = marrow.ContainerSlot {
+        slot: 0u16, flags: 0u16, count: 0u32, item_hash: 0u64, meta_id: 0u32, damage: 0u32, max_damage: 0u32, pad0: 0u32,
+    }
+    let raw: [marrow.ContainerSlot; 12] = [empty_cs; 12]
+    let n: u32 = marrow.WorldRead.item_container_slots(meta_id, 0u32, mut raw)
+    let i: u64 = 0u64
+    while i < n.to_u64() && i < 12u64 {
+        let cs: marrow.ContainerSlot = raw[i]
+        let si: u64 = cs.slot.to_u64()
+        if si < cap.to_u64() && si < QUIVER_MAX_SLOTS && cs.item_hash != 0u64 && cs.count > 0u32 {
+            out[si] = QStack {
+                item_hash: cs.item_hash
+                meta_id: if cs.meta_id == META_INVALID { 0u32 } else { cs.meta_id }
+                count: if cs.count > 99u32 { 99u32 } else { cs.count }
+                max_stack: 64u16
+                damage: cs.damage
+                max_damage: cs.max_damage
+            }
+        }
+        i += 1u64
+    }
+    out
+}
+
+priv fn write_quiver_meta_id(base_meta: u32, slots: [QStack; 12], cap: u8, qm: QuiverMeta) -> u32 needs { marrow.WorldWrite } {
+    let list: Vec<marrow.ContainerSlot> = Vec.with_capacity<marrow.ContainerSlot>(cap.to_u64())
+    let i: u64 = 0u64
+    while i < cap.to_u64() && i < QUIVER_MAX_SLOTS {
+        let s: QStack = slots[i]
+        if !qstack_is_empty(s) {
+            list.push(marrow.ContainerSlot {
+                slot: i.to_u16(), flags: 0u16, count: s.count,
+                item_hash: s.item_hash, meta_id: s.meta_id,
+                damage: s.damage, max_damage: s.max_damage, pad0: 0u32,
+            })
+        }
+        i += 1u64
+    }
+    let m1: u32 = marrow.WorldWrite.component_set_container(base_meta, list.view_of())
+    let cur: u32 = if m1 == META_INVALID { base_meta } else { m1 }
+    let icon_st: u8 = compute_quiver_icon_state(quiver_non_empty_count(slots, cap), cap)
+    let snbt: str = build_quiver_meta_patch_snbt(qm, icon_st)
+    let m2: u32 = marrow.WorldWrite.component_intern_snbt(cur, marrow.SNBT_ITEM_COMPONENTS, snbt)
+    if m2 == META_INVALID { cur } else { m2 }
+}
+
+priv fn read_quiver_at_loc(player_id: u32, loc: QuiverLoc) -> Option<(u64, u32)> needs { marrow.Core, marrow.WorldRead } {
+    match loc {
+        .PlayerSlot { slot } => {
+            let h: marrow.StackHandle = marrow.WorldRead.player_slot_get(player_id, slot)
+            if marrow.stack_handle_is_empty(h) { .None } else { .Some((h.key.bits, stack_meta(h))) }
+        },
+        .Accessory { slot_hash, index } => {
+            let .Some((uhi, ulo)) = marrow.WorldRead.player_uuid(player_id) else { return .None }
+            let .Some(e) = acc_get_slot(uhi, ulo, slot_hash, index) else { return .None }
+            if e.item_hash == 0u64 || e.count == 0u32 { .None } else { .Some((e.item_hash, e.meta_id)) }
+        },
+    }
+}
+
+priv fn write_quiver_at_loc(player_id: u32, loc: QuiverLoc, quiver_hash: u64, new_meta: u32) -> bool needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite } {
+    match loc {
+        .PlayerSlot { slot } => {
+            marrow.WorldWrite.set_player_slot(player_id, slot, make_handle(quiver_hash, 1u32, new_meta))
+        },
+        .Accessory { slot_hash, index } => {
+            let .Some((uhi, ulo)) = marrow.WorldRead.player_uuid(player_id) else { return false }
+            let .Some(e) = acc_get_slot(uhi, ulo, slot_hash, index) else { return false }
+            if e.item_hash != quiver_hash { return false }
+            let ne: AccEntry = e
+            ne.meta_id = new_meta
+            acc_set_slot(uhi, ulo, ne)
+        },
+    }
+}
+
+priv fn find_player_quiver(cat: Catalog, player_id: u32, want_kind: u8) -> Option<(QuiverLoc, u64, u32, u8, u8, bool)> needs { marrow.Core, marrow.WorldRead } {
+    if marrow.WorldRead.player_uuid(player_id) is .Some((uhi, ulo)) {
+        if acc_find_quiver(cat, uhi, ulo, want_kind) is .Some(ae) {
+            if catalog_lookup(cat, ae.item_hash) is .Some(.Quiver { idx, slots, is_bolt }) {
+                return .Some((.Accessory { slot_hash: ae.slot_hash, index: ae.index }, ae.item_hash, ae.meta_id, idx, slots, is_bolt))
+            }
+        }
+    }
+    let s: u16 = 0u16
+    while s < 9u16 {
+        let h: marrow.StackHandle = marrow.WorldRead.player_slot_get(player_id, s)
+        if !marrow.stack_handle_is_empty(h) {
+            if catalog_lookup(cat, h.key.bits) is .Some(.Quiver { idx, slots, is_bolt }) {
+                if want_kind == 0u8 || (want_kind == 1u8 && !is_bolt) || (want_kind == 2u8 && is_bolt) {
+                    return .Some((.PlayerSlot { slot: s }, h.key.bits, stack_meta(h), idx, slots, is_bolt))
+                }
+            }
+        }
+        s += 1u16
+    }
+    .None
+}
+
+priv fn is_ammo_for_quiver(cat: Catalog, item_hash: u64, is_bolt: bool) -> bool needs { marrow.Data } {
+    if item_hash == 0u64 { return false }
+    if catalog_is_ammo_fast(cat, item_hash, is_bolt) { return true }
+    let th: u64 = if is_bolt { cat.h_tag_bolts } else { cat.h_tag_arrows }
+    marrow.Data.tag_has(th, resource.key_from_bits(item_hash))
+}
+
+priv fn is_oilable_item(cat: Catalog, item_hash: u64) -> bool needs { marrow.Data } {
+    if item_hash == 0u64 { return false }
+    if catalog_is_oilable(cat, item_hash) { return true }
+    marrow.Data.tag_has(cat.h_tag_oilable, resource.key_from_bits(item_hash))
+}
+
+priv fn send_msg(mut st: LiveState, player_id: u32, actionbar: bool, text: str) needs { marrow.WorldWrite } {
+    st.last_msg = text.clone()
+    if player_id != 0u32 {
+        let kind: u8 = if actionbar { marrow.MSG_KIND_ACTIONBAR } else { marrow.MSG_KIND_SYSTEM }
+        let _ = marrow.WorldWrite.send_player_message(player_id, kind, text)
+    }
+}
+
+priv fn drop_qstack_at_player(player_id: u32, s: QStack) needs { marrow.WorldRead, marrow.WorldWrite } {
+    if qstack_is_empty(s) { return }
+    let dim: i32 = marrow.WorldRead.player_dim(player_id)
+    let pos: marrow.Vec3d = marrow.WorldRead.player_pos(player_id)
+    let dp: marrow.Vec3d = marrow.Vec3d { x: pos.x, y: pos.y + 0.5f64, z: pos.z }
+    let vel: marrow.Vec3d = marrow.Vec3d { x: 0.0f64, y: 0.1f64, z: 0.0f64 }
+    let _ = marrow.WorldWrite.drop_item_ex(dim, dp, vel, qstack_to_handle(s), 20i32)
+}
+
+priv fn give_or_drop(player_id: u32, item_hash: u64, count: u32, meta_id: u32, max_stack: u32) needs { marrow.WorldRead, marrow.WorldWrite } {
+    let rem: u32 = count
+    // Merge pass.
+    let i: u16 = 0u16
+    while i < 36u16 && rem > 0u32 {
+        let h: marrow.StackHandle = marrow.WorldRead.player_slot_get(player_id, i)
+        if !marrow.stack_handle_is_empty(h) && h.key.bits == item_hash && stack_meta(h) == meta_id && h.amount < max_stack.to_i64() {
+            let room: u32 = max_stack - h.amount.to_u32()
+            let take: u32 = if rem > room { room } else { rem }
+            let _ = marrow.WorldWrite.set_player_slot(player_id, i, make_handle(item_hash, h.amount.to_u32() + take, meta_id))
+            rem -= take
+        }
+        i += 1u16
+    }
+    // Empty pass.
+    let j: u16 = 0u16
+    while j < 36u16 && rem > 0u32 {
+        let h: marrow.StackHandle = marrow.WorldRead.player_slot_get(player_id, j)
+        if marrow.stack_handle_is_empty(h) {
+            let take: u32 = if rem > max_stack { max_stack } else { rem }
+            let _ = marrow.WorldWrite.set_player_slot(player_id, j, make_handle(item_hash, take, meta_id))
+            rem -= take
+        }
+        j += 1u16
+    }
+    if rem > 0u32 {
+        drop_qstack_at_player(player_id, QStack { item_hash, meta_id, count: rem, max_stack: max_stack.to_u16(), damage: 0u32, max_damage: 0u32 })
+    }
+}
+
+priv fn player_is_alive(player_id: u32) -> bool needs { marrow.WorldRead } {
+    if player_id == 0u32 { return false }
+    if marrow.WorldRead.player_vitals(player_id) is .Some(v) {
+        return (v.flags & marrow.PLAYER_FLAG_DEAD) == 0u32 && v.health > 0.0f32
+    }
+    true
+}
+
+priv fn find_session_idx(st: LiveState, player_id: u32) -> Option<u64> {
+    let i: u64 = 0u64
+    while i < st.sessions.len() {
+        if st.sessions[i].player_id == player_id { return .Some(i) }
+        i += 1u64
+    }
+    .None
+}
+
+priv fn find_or_add_track(mut st: LiveState, player_id: u32) -> u64 {
+    let i: u64 = 0u64
+    while i < st.tracks.len() {
+        if st.tracks[i].player_id == player_id { return i }
+        i += 1u64
+    }
+    st.tracks.push(PlayerTrack {
+        player_id, seen: false, last_main: 0u64, last_off: 0u64,
+        applied_reach: 0.0f64, applied_sweep: 0.0f64, applied_speed: 0.0f64,
+        using_hash: 0u64, using_hand: 0u8, using_last_tick: 0u64,
+        blocking_melee: false, xbow_sound_stage: 0u8, last_fatigue_tick: 0u64,
+    })
+    st.tracks.len() - 1u64
+}
+
+priv fn check_rate_limit(mut st: LiveState, player_id: u32) -> bool {
+    let now: u64 = st.server_tick
+    let i: u64 = 0u64
+    while i < st.rates.len() {
+        if st.rates[i].player_id == player_id {
+            if now >= st.rates[i].window_tick + RATE_LIMIT_WINDOW {
+                st.rates[i].window_tick = now
+                st.rates[i].count = 1u16
+                return true
+            }
+            if st.rates[i].count >= RATE_LIMIT_MAX {
+                return false
+            }
+            st.rates[i].count += 1u16
+            return true
+        }
+        i += 1u64
+    }
+    if st.rates.len() < 256u64 {
+        st.rates.push(RateBucket { player_id, window_tick: now, count: 1u16 })
+    }
+    true
+}
+
+priv fn clone_menu(m: QuiverMenuState) -> QuiverMenuState {
+    QuiverMenuState {
+        quiver_idx: m.quiver_idx
+        capacity: m.capacity
+        is_bolt: m.is_bolt
+        locked_player_idx: m.locked_player_idx
+        meta: m.meta
+        quiver: m.quiver
+        player: m.player
+        carried: m.carried
+    }
+}
+
+priv fn send_quiver_sync(st: LiveState, sidx: u64, open_now: bool) needs { marrow.Net } {
+    let pid: u32 = st.sessions[sidx].player_id
+    let sid: u32 = st.sessions[sidx].session_id
+    let snap: QuiverMenuState = clone_menu(st.sessions[sidx].menu)
+    let raw: Vec<u8> = encode_s2c(.QuiverSync { session_id: sid, open_now, state: move snap })
+    let _ = marrow.Net.send_player(pid, st.cat.h_net_channel, raw.view_of())
+}
+
+priv fn flush_session_to_world(mut st: LiveState, sidx: u64, prev_player: [QStack; 37]) -> bool needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite } {
+    let pid: u32 = st.sessions[sidx].player_id
+    let loc: QuiverLoc = st.sessions[sidx].loc
+    let qh: u64 = st.sessions[sidx].quiver_hash
+    let .Some((cur_h, cur_meta)) = read_quiver_at_loc(pid, loc) else { return false }
+    if cur_h != qh { return false }
+    let cap: u8 = st.sessions[sidx].menu.capacity
+    let qm: QuiverMeta = st.sessions[sidx].menu.meta
+    let new_meta: u32 = write_quiver_meta_id(cur_meta, st.sessions[sidx].menu.quiver, cap, qm)
+    if !write_quiver_at_loc(pid, loc, qh, new_meta) { return false }
+    let locked: u64 = st.sessions[sidx].menu.locked_player_idx.to_u64()
+    if locked < QPLAYER_COUNT {
+        st.sessions[sidx].menu.player[locked].meta_id = new_meta
+    }
+    let i: u64 = 0u64
+    while i < QPLAYER_COUNT {
+        if i != locked && st.sessions[sidx].menu.player[i] != prev_player[i] {
+            let _ = marrow.WorldWrite.set_player_slot(pid, mc_slot_for_qplayer(i), qstack_to_handle(st.sessions[sidx].menu.player[i]))
+        }
+        i += 1u64
+    }
+    true
+}
+
+priv fn close_quiver_session(mut st: LiveState, player_id: u32, notify_client: bool) needs { marrow.WorldRead, marrow.WorldWrite, marrow.Net } {
+    let .Some(sidx) = find_session_idx(st, player_id) else { return }
+    let sid: u32 = st.sessions[sidx].session_id
+    let prev_p: [QStack; 37] = st.sessions[sidx].menu.player
+    let overflow: QStack = quiver_refund_carried(mut st.sessions[sidx].menu)
+    let locked: u64 = st.sessions[sidx].menu.locked_player_idx.to_u64()
+    let i: u64 = 0u64
+    while i < 36u64 {
+        if i != locked && st.sessions[sidx].menu.player[i] != prev_p[i] {
+            let _ = marrow.WorldWrite.set_player_slot(player_id, i.to_u16(), qstack_to_handle(st.sessions[sidx].menu.player[i]))
+        }
+        i += 1u64
+    }
+    if !qstack_is_empty(overflow) {
+        drop_qstack_at_player(player_id, overflow)
+    }
+    // Swap-remove session.
+    let last: u64 = st.sessions.len() - 1u64
+    if sidx != last {
+        let moved: ServerQuiverSession = st.sessions.pop() ?? return
+        st.sessions[sidx] = move moved
+    } else {
+        let _ = st.sessions.pop() catch { _ => return }
+    }
+    if notify_client {
+        let raw: Vec<u8> = encode_s2c(.QuiverClose { session_id: sid })
+        let _ = marrow.Net.send_player(player_id, st.cat.h_net_channel, raw.view_of())
+        let _ = marrow.WorldWrite.close_screen(player_id)
+    }
+}
+
+priv fn open_quiver_session(mut st: LiveState, player_id: u32, loc: QuiverLoc, qh: u64, qmeta_id: u32, qidx: u8) needs { marrow.WorldRead, marrow.WorldWrite, marrow.Net } {
+    if !player_is_alive(player_id) { return }
+    close_quiver_session(mut st, player_id, false)
+    let locked: u8 = match loc {
+        .PlayerSlot { slot } => qplayer_for_mc_slot(slot),
+        .Accessory { .. } => 255u8,
+    }
+    let menu: QuiverMenuState = quiver_menu_new(qidx, locked)
+    let snbt: str = read_custom_data_snbt(qh, qmeta_id)
+    menu.meta = parse_quiver_meta(snbt, menu.capacity)
+    menu.quiver = read_quiver_slots(qmeta_id, menu.capacity)
+    let i: u64 = 0u64
+    while i < QPLAYER_COUNT {
+        menu.player[i] = read_player_qstack(player_id, mc_slot_for_qplayer(i))
+        i += 1u64
+    }
+    let sid: u32 = st.next_session_id
+    st.next_session_id = if sid >= 0x7FFF_FFFFu32 { 1u32 } else { sid + 1u32 }
+    st.sessions.push(ServerQuiverSession {
+        session_id: sid, player_id, quiver_hash: qh, loc, menu: move menu,
+    })
+    let sidx: u64 = st.sessions.len() - 1u64
+    send_quiver_sync(st, sidx, true)
+    let dim: i32 = marrow.WorldRead.player_dim(player_id)
+    let pos: marrow.Vec3d = marrow.WorldRead.player_pos(player_id)
+    let _ = marrow.WorldWrite.open_screen(player_id, SCREEN_ID_QUIVER, dim, std.f64.floor(pos.x).to_i32(), std.f64.floor(pos.y).to_i32(), std.f64.floor(pos.z).to_i32())
+}
+
+priv fn handle_quiver_equip_change(
+    st: LiveState,
+    player_id: u32,
+    from_hash: u64,
+    to_hash: u64,
+    opp_slot: u16,
+) needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
+    if from_hash == to_hash { return }
+    // Do not auto-shuffle while the player has a quiver GUI open (prevents race/desync).
+    if find_session_idx(st, player_id).is_some() { return }
+    let from_kind: u8 = catalog_ranged_ammo_kind(st.cat, from_hash)
+    let to_kind: u8 = catalog_ranged_ammo_kind(st.cat, to_hash)
+
+    // 1. Unequipped a ranged weapon -> stow opposite-hand ammo back into matching quiver + restore displaced offhand item.
+    if from_kind != 0u8 && to_kind != from_kind {
+        let opp: QStack = read_player_qstack(player_id, opp_slot)
+        let is_bolt: bool = from_kind == 2u8
+        if !qstack_is_empty(opp) && is_ammo_for_quiver(st.cat, opp.item_hash, is_bolt) {
+            if find_player_quiver(st.cat, player_id, from_kind) is .Some((loc, qh, qmid, _qi, cap, _ib)) {
+                let slots: [QStack; 12] = read_quiver_slots(qmid, cap)
+                let qm: QuiverMeta = parse_quiver_meta(read_custom_data_snbt(qh, qmid), cap)
+                let rem: QStack = quiver_insert_ammo(mut slots, cap, qm.priority_slot, opp)
+                let _ = marrow.WorldWrite.set_player_slot(player_id, opp_slot, qstack_to_handle(rem))
+                if qstack_is_empty(rem) && qm.moved_item_hash != 0u64 && qm.moved_slot < 36u8 {
+                    let ms: u16 = qm.moved_slot.to_u16()
+                    let parked: marrow.StackHandle = marrow.WorldRead.player_slot_get(player_id, ms)
+                    if !marrow.stack_handle_is_empty(parked) && parked.key.bits == qm.moved_item_hash {
+                        let _ = marrow.WorldWrite.set_player_slot(player_id, opp_slot, parked)
+                        let _ = marrow.WorldWrite.set_player_slot(player_id, ms, marrow.stack_handle_empty())
+                    }
+                    qm.moved_item_hash = 0u64
+                    qm.moved_slot = 255u8
+                }
+                let nm: u32 = write_quiver_meta_id(qmid, slots, cap, qm)
+                let _ = write_quiver_at_loc(player_id, loc, qh, nm)
+            }
+        }
+    }
+
+    // 2. Equipped a ranged weapon -> pull priority ammo from matching quiver into opposite hand.
+    if to_kind != 0u8 && to_kind != from_kind {
+        let is_bolt: bool = to_kind == 2u8
+        if find_player_quiver(st.cat, player_id, to_kind) is .Some((loc, qh, qmid, _qi, cap, _ib)) {
+            let slots: [QStack; 12] = read_quiver_slots(qmid, cap)
+            if quiver_non_empty_count(slots, cap) == 0u8 { return }
+            let qm: QuiverMeta = parse_quiver_meta(read_custom_data_snbt(qh, qmid), cap)
+            let opp: marrow.StackHandle = marrow.WorldRead.player_slot_get(player_id, opp_slot)
+            let opp_empty: bool = marrow.stack_handle_is_empty(opp)
+            if !opp_empty && !is_ammo_for_quiver(st.cat, opp.key.bits, is_bolt) {
+                // Park non-ammo offhand item in first empty main slot (0..35), never overwriting the quiver itself.
+                let i: u16 = 0u16
+                let parked_slot: i32 = -1i32
+                while i < 36u16 {
+                    if i != opp_slot && marrow.stack_handle_is_empty(marrow.WorldRead.player_slot_get(player_id, i)) {
+                        parked_slot = i.to_i32()
+                        break
+                    }
+                    i += 1u16
+                }
+                if parked_slot >= 0i32 {
+                    let ps: u16 = parked_slot.to_u16()
+                    let _ = marrow.WorldWrite.set_player_slot(player_id, ps, opp)
+                    let _ = marrow.WorldWrite.set_player_slot(player_id, opp_slot, marrow.stack_handle_empty())
+                    qm.moved_item_hash = opp.key.bits
+                    qm.moved_slot = ps.to_u8()
+                    opp_empty = true
+                }
+            }
+            if opp_empty {
+                let pulled: QStack = quiver_extract_priority(mut slots, cap, qm.priority_slot)
+                if !qstack_is_empty(pulled) {
+                    let _ = marrow.WorldWrite.set_player_slot(player_id, opp_slot, qstack_to_handle(pulled))
+                    let nm: u32 = write_quiver_meta_id(qmid, slots, cap, qm)
+                    let _ = write_quiver_at_loc(player_id, loc, qh, nm)
+                }
+            }
+        }
+    }
+}
+
+priv fn item_ench_level(item_hash: u64, meta_id: u32, ench_hash: u64) -> u32 needs { marrow.WorldRead } {
+    if meta_id == 0u32 || meta_id == META_INVALID { return 0u32 }
+    let z: marrow.ItemEnchantment = marrow.ItemEnchantment { hash: 0u64, level: 0u32 }
+    let buf: [marrow.ItemEnchantment; 16] = [z; 16]
+    let n: u32 = marrow.WorldRead.item_enchantments_for(item_hash, meta_id, mut buf)
+    let i: u64 = 0u64
+    while i < n.to_u64() && i < 16u64 {
+        if buf[i].hash == ench_hash { return buf[i].level }
+        i += 1u64
+    }
+    0u32
+}
+
+priv fn oil_pred_matches(cat: Catalog, pred: u8, target_type_hash: u64) -> bool needs { marrow.Data } {
+    if target_type_hash == 0u64 || pred == OIL_PRED_NONE { return false }
+    let th: u64 = match pred {
+        1u8 => cat.h_tag_undead,
+        2u8 => cat.h_tag_arthropod,
+        3u8 => cat.h_tag_cryotic,
+        4u8 => cat.h_tag_humanoids,
+        5u8 => cat.h_tag_creepers,
+        6u8 => cat.h_tag_aquatic,
+        7u8 => cat.h_tag_ender,
+        _ => 0u64,
+    }
+    if th == 0u64 { return false }
+    marrow.Data.tag_has(th, resource.key_from_bits(target_type_hash))
+}
+
+priv fn find_ammo_slot(cat: Catalog, player_id: u32, is_bolt: bool) -> Option<(u16, marrow.StackHandle)> needs { marrow.WorldRead, marrow.Data } {
+    let oh: marrow.StackHandle = marrow.WorldRead.player_slot_get(player_id, SLOT_OFFHAND)
+    if !marrow.stack_handle_is_empty(oh) && is_ammo_for_quiver(cat, oh.key.bits, is_bolt) {
+        return .Some((SLOT_OFFHAND, oh))
+    }
+    let i: u16 = 0u16
+    while i < 36u16 {
+        let h: marrow.StackHandle = marrow.WorldRead.player_slot_get(player_id, i)
+        if !marrow.stack_handle_is_empty(h) && is_ammo_for_quiver(cat, h.key.bits, is_bolt) {
+            return .Some((i, h))
+        }
+        i += 1u16
+    }
+    .None
+}
+
+priv fn send_use_state(st: LiveState, player_id: u32, item_hash: u64, ticks: u16, full: u16, offhand: bool) needs { marrow.Net } {
+    let raw: Vec<u8> = encode_s2c(.UseState { item_hash, ticks_used: ticks, full_ticks: full, offhand })
+    let _ = marrow.Net.send_player(player_id, st.cat.h_net_channel, raw.view_of())
+}
+
+// ---------------------------------------------------------------------------
+// Public Marrow hooks
+// ---------------------------------------------------------------------------
+
+/// One-time mod initialization hook.
+pub fn on_init() needs { marrow.Core, marrow.Save } {
+    let .Some(lease) = claim_state() else { return }
+    let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+    let seed: u64 = marrow.Core.rng_seed()
+    if seed != 0u64 {
+        sl[0u64].rng = seed ^ 0x5357_3332_3100_2026u64
+    }
+    sl[0u64].cfg = config_load(sl[0u64].cat.h_save_config)
+    client_ui_clear(mut sl[0u64].ui)
+    release_state(move lease)
+    marrow.Core.log(.Info, "[spartanweaponry] initialized (unofficial Marrow port of Spartan Weaponry 3.2.1)")
+}
+
+/// Mod shutdown hook (saves dirty config, clears session UI and wearable attachments, drops state).
+pub fn on_shutdown() needs { marrow.Core, marrow.Gpu, marrow.Save } {
+    if claim_state() is .Some(lease) {
+        let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+        if sl[0u64].cfg_dirty {
+            let _ = config_save(sl[0u64].cat.h_save_config, sl[0u64].cfg)
+            sl[0u64].cfg_dirty = false
+        }
+        client_ui_clear(mut sl[0u64].ui)
+        sl[0u64].sessions.clear()
+        sl[0u64].tracks.clear()
+        sl[0u64].rates.clear()
+        let _ = marrow.Gpu.entity_attachments_clear(ai.ENTITY_NULL)
+        release_state(move lease)
+    }
+    marrow.state_drop<std.Box<LiveState>>()
+}
+
+/// Reloads configuration on host reload and broadcasts to connected players.
+pub fn on_config_reload() needs { marrow.Core, marrow.Save, marrow.WorldRead, marrow.Net } {
+    let .Some(lease) = claim_state() else { return }
+    let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+    sl[0u64].cfg = config_load(sl[0u64].cat.h_save_config)
+    let raw: Vec<u8> = encode_s2c(.ConfigSync { cfg: sl[0u64].cfg })
+    let pids: [u32; 128] = [0u32; 128]
+    let n: u32 = marrow.WorldRead.player_list(mut pids)
+    let i: u64 = 0u64
+    while i < n.to_u64() && i < 128u64 {
+        let _ = marrow.Net.send_player(pids[i], sl[0u64].cat.h_net_channel, raw.view_of())
+        i += 1u64
+    }
+    release_state(move lease)
+}
+
+/// World-load hook: reloads config and always clears session-only UI (no ghost screens).
+pub fn on_world_load() needs { marrow.Core, marrow.Save } {
+    let .Some(lease) = claim_state() else { return }
+    let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+    sl[0u64].cfg = config_load(sl[0u64].cat.h_save_config)
+    sl[0u64].sessions.clear()
+    sl[0u64].tracks.clear()
+    sl[0u64].rates.clear()
+    sl[0u64].acc_specs_done = false
+    client_ui_clear(mut sl[0u64].ui)
+    release_state(move lease)
+}
+
+/// World-save hook: persists dirty config (never persists session UI).
+pub fn on_world_save() needs { marrow.Core, marrow.Save } {
+    let .Some(lease) = claim_state() else { return }
+    let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+    if sl[0u64].cfg_dirty {
+        let _ = config_save(sl[0u64].cat.h_save_config, sl[0u64].cfg)
+        sl[0u64].cfg_dirty = false
+    }
+    release_state(move lease)
+}
+
+/// Player-join hook: syncs current config.
+pub fn on_player_join() needs { marrow.Core, marrow.Net } {
+    let ev: marrow.EventContext = marrow.Core.event_context()
+    if ev.player_id == 0u32 { return }
+    let .Some(lease) = claim_state() else { return }
+    let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+    let raw: Vec<u8> = encode_s2c(.ConfigSync { cfg: sl[0u64].cfg })
+    let _ = marrow.Net.send_player(ev.player_id, sl[0u64].cat.h_net_channel, raw.view_of())
+    release_state(move lease)
+}
+
+/// Player-leave hook: refunds any carried quiver cursor stack and removes tracking.
+pub fn on_player_leave() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Net } {
+    let ev: marrow.EventContext = marrow.Core.event_context()
+    if ev.player_id == 0u32 { return }
+    let .Some(lease) = claim_state() else { return }
+    let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+    close_quiver_session(mut sl[0u64], ev.player_id, false)
+    let i: u64 = 0u64
+    while i < sl[0u64].tracks.len() {
+        if sl[0u64].tracks[i].player_id == ev.player_id {
+            let last: u64 = sl[0u64].tracks.len() - 1u64
+            if i != last {
+                if (try sl[0u64].tracks.pop()) is .Ok { value: mv } { sl[0u64].tracks[i] = mv }
+            } else {
+                let _ = try sl[0u64].tracks.pop()
+            }
+            break
+        }
+        i += 1u64
+    }
+    release_state(move lease)
+}
+
+/// Player-death extended hook: synchronously closes any open quiver and refunds its cursor before drops.
+pub fn on_player_death(ev: marrow.PlayerDeathEvent) needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Net } {
+    if ev.player_id == 0u32 { return }
+    let .Some(lease) = claim_state() else { return }
+    let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+    close_quiver_session(mut sl[0u64], ev.player_id, true)
+    release_state(move lease)
+}
+
+/// Server tick: applies live `Reach` / `Sweep` / `Lightweight` / `Heavy` attribute modifiers,
+/// `TwoHanded` Mining Fatigue, quiver auto-feed/stow, and validates open quiver sessions.
+pub fn on_server_tick() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Data, marrow.Net } {
+    let .Some(lease) = claim_state() else { return }
+    let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+    sl[0u64].server_tick += 1u64
+    let now: u64 = sl[0u64].server_tick
+
+    if !sl[0u64].acc_specs_done {
+        acc_register_quiver_specs(sl[0u64].cat)
+        sl[0u64].acc_specs_done = true
+    }
+
+    let pids: [u32; 128] = [0u32; 128]
+    let n: u32 = marrow.WorldRead.player_list(mut pids)
+    let i: u64 = 0u64
+    while i < n.to_u64() && i < 128u64 {
+        let pid: u32 = pids[i]
+        if pid == 0u32 { i += 1u64; continue }
+        let ti: u64 = find_or_add_track(mut sl[0u64], pid)
+        let sel: u16 = hand_slot(pid, 0u8)
+        let mh: marrow.StackHandle = marrow.WorldRead.player_slot_get(pid, sel)
+        let oh: marrow.StackHandle = marrow.WorldRead.player_slot_get(pid, SLOT_OFFHAND)
+        let main_hash: u64 = if marrow.stack_handle_is_empty(mh) { 0u64 } else { mh.key.bits }
+        let off_hash: u64 = if marrow.stack_handle_is_empty(oh) { 0u64 } else { oh.key.bits }
+
+        let main_traits: u64 = match catalog_lookup(sl[0u64].cat, main_hash) {
+            .Some(.Weapon { traits, .. }) => traits,
+            _ => 0u64,
+        }
+        let off_traits: u64 = match catalog_lookup(sl[0u64].cat, off_hash) {
+            .Some(.Weapon { traits, .. }) => traits,
+            _ => 0u64,
+        }
+
+        // Expire stale hold-to-use state if `EV_FLAG_ITEM_USE_TICK` stopped firing.
+        if sl[0u64].tracks[ti].using_hash != 0u64 && now > sl[0u64].tracks[ti].using_last_tick + 2u64 {
+            sl[0u64].tracks[ti].using_hash = 0u64
+            sl[0u64].tracks[ti].blocking_melee = false
+            sl[0u64].tracks[ti].xbow_sound_stage = 0u8
+            send_use_state(sl[0u64], pid, 0u64, 0u16, 0u16, false)
+        }
+
+        // Live `AttributeInstance` modifiers (transient, auto-cleaned on unload).
+        let eid: ai.EntityId = entity_id_of_u32(pid)
+        let want_reach: f64 = compute_reach_bonus(main_traits, sl[0u64].cfg)
+        if want_reach != sl[0u64].tracks[ti].applied_reach {
+            if want_reach > 0.0f64 {
+                let _ = marrow.WorldWrite.entity_attr_modifier_set(eid, sl[0u64].cat.h_attr_reach, "spartanweaponry:reach", want_reach, marrow.ATTR_OP_ADD_VALUE, false)
+            } else {
+                let _ = marrow.WorldWrite.entity_attr_modifier_remove(eid, sl[0u64].cat.h_attr_reach, "spartanweaponry:reach")
+            }
+            sl[0u64].tracks[ti].applied_reach = want_reach
+        }
+
+        let want_speed: f64 = compute_speed_mod(main_traits).to_f64()
+        if want_speed != sl[0u64].tracks[ti].applied_speed {
+            if want_speed != 0.0f64 {
+                let _ = marrow.WorldWrite.entity_attr_modifier_set(eid, sl[0u64].cat.h_attr_speed, "spartanweaponry:speed_mod", want_speed, marrow.ATTR_OP_ADD_MULTIPLIED_BASE, false)
+            } else {
+                let _ = marrow.WorldWrite.entity_attr_modifier_remove(eid, sl[0u64].cat.h_attr_speed, "spartanweaponry:speed_mod")
+            }
+            sl[0u64].tracks[ti].applied_speed = want_speed
+        }
+
+        let want_sweep: f64 = if (main_traits & (TRAIT_SWEEP_2 | TRAIT_SWEEP_3)) != 0u64 {
+            let ad: f64 = marrow.WorldRead.entity_attr_value(eid, sl[0u64].cat.h_attr_damage) ?? 1.0f64
+            compute_sweep_ratio(main_traits, ad.to_f32(), sl[0u64].cfg)
+        } else {
+            0.0f64
+        }
+        if want_sweep != sl[0u64].tracks[ti].applied_sweep {
+            if want_sweep > 0.0f64 {
+                let _ = marrow.WorldWrite.entity_attr_modifier_set(eid, sl[0u64].cat.h_attr_sweep, "spartanweaponry:sweep", want_sweep, marrow.ATTR_OP_ADD_VALUE, false)
+            } else {
+                let _ = marrow.WorldWrite.entity_attr_modifier_remove(eid, sl[0u64].cat.h_attr_sweep, "spartanweaponry:sweep")
+            }
+            sl[0u64].tracks[ti].applied_sweep = want_sweep
+        }
+
+        // Two-Handed Mining Fatigue when both hands are occupied.
+        let both: bool = main_hash != 0u64 && off_hash != 0u64
+        let famp: i32 = compute_two_handed_fatigue_amp(main_traits, off_traits, both)
+        if famp >= 0i32 && now >= sl[0u64].tracks[ti].last_fatigue_tick + 15u64 {
+            let _ = marrow.WorldWrite.player_effect(pid.to_u64(), sl[0u64].cat.h_eff_mining_fatigue, 20i32, famp.to_u8(), false, false)
+            sl[0u64].tracks[ti].last_fatigue_tick = now
+        }
+
+        // Quiver auto-feed / stow on main-hand ranged weapon switch.
+        if sl[0u64].tracks[ti].seen {
+            let prev_m: u64 = sl[0u64].tracks[ti].last_main
+            if prev_m != main_hash {
+                handle_quiver_equip_change(sl[0u64], pid, prev_m, main_hash, SLOT_OFFHAND)
+            }
+        }
+        sl[0u64].tracks[ti].seen = true
+        sl[0u64].tracks[ti].last_main = main_hash
+        sl[0u64].tracks[ti].last_off = off_hash
+        i += 1u64
+    }
+
+    // Validate open quiver sessions (close & refund if player died or quiver disappeared).
+    let to_close: Vec<u32> = Vec.new<u32>()
+    let si: u64 = 0u64
+    while si < sl[0u64].sessions.len() {
+        let pid: u32 = sl[0u64].sessions[si].player_id
+        let loc: QuiverLoc = sl[0u64].sessions[si].loc
+        let qh: u64 = sl[0u64].sessions[si].quiver_hash
+        let ok: bool = player_is_alive(pid) && match read_quiver_at_loc(pid, loc) {
+            .Some((ch, _)) => ch == qh,
+            .None => false,
+        }
+        if !ok { to_close.push(pid) }
+        si += 1u64
+    }
+    let ci: u64 = 0u64
+    while ci < to_close.len() {
+        close_quiver_session(mut sl[0u64], to_close[ci], true)
+        ci += 1u64
+    }
+
+    release_state(move lease)
+}
+
+/// Client tick: handles `access_quiver` keybind, screen close sync, and 3D bone-attached quiver rendering.
+pub fn on_client_tick() needs { marrow.Core, marrow.Input, marrow.Ui, marrow.Gpu, marrow.WorldRead, marrow.Data, marrow.Net, marrow.Save } {
+    let .Some(lease) = claim_state() else { return }
+    let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+
+    if !sl[0u64].item_ids.loaded {
+        item_id_cache_refresh(mut sl[0u64].item_ids)
+    }
+
+    let scr_open: bool = marrow.Ui.gui_screen_open()
+    let scr_id: u32 = marrow.Ui.gui_screen_id()
+
+    // Detect host closing `QuiverScreen` (for example via Escape) or pressing `E`.
+    if sl[0u64].ui.quiver_open {
+        if scr_open && scr_id == SCREEN_ID_QUIVER.to_u32() {
+            sl[0u64].ui.quiver_host_seen = true
+            if marrow.Input.key_just_pressed(KEY_E) || marrow.Input.key_just_pressed(KEY_ESCAPE) {
+                let sid: u32 = sl[0u64].ui.quiver_session_id
+                let raw: Vec<u8> = encode_c2s(.CloseQuiver { session_id: sid })
+                let _ = marrow.Net.send_server(sl[0u64].cat.h_net_channel, raw.view_of())
+                sl[0u64].ui.quiver_open = false
+                sl[0u64].ui.quiver_host_seen = false
+                let _ = marrow.Ui.close_local_screen()
+            }
+        } else if sl[0u64].ui.quiver_host_seen {
+            let sid: u32 = sl[0u64].ui.quiver_session_id
+            let raw: Vec<u8> = encode_c2s(.CloseQuiver { session_id: sid })
+            let _ = marrow.Net.send_server(sl[0u64].cat.h_net_channel, raw.view_of())
+            sl[0u64].ui.quiver_open = false
+            sl[0u64].ui.quiver_host_seen = false
+        }
+    }
+
+    // Detect host closing `ConfigScreen`.
+    if sl[0u64].ui.config_open {
+        if scr_open && scr_id == SCREEN_ID_CONFIG.to_u32() {
+            sl[0u64].ui.config_host_seen = true
+            if marrow.Input.key_just_pressed(KEY_ESCAPE) {
+                sl[0u64].ui.config_open = false
+                sl[0u64].ui.config_host_seen = false
+                let _ = marrow.Ui.close_local_screen()
+            }
+        } else if sl[0u64].ui.config_host_seen {
+            sl[0u64].ui.config_open = false
+            sl[0u64].ui.config_host_seen = false
+        }
+    }
+
+    // `access_quiver` keybind (default `I`) when in-game with no screen open.
+    if !scr_open && !sl[0u64].ui.quiver_open && !sl[0u64].ui.config_open {
+        if marrow.Input.keybind_just_pressed(sl[0u64].cat.h_key_access_quiver) {
+            let raw: Vec<u8> = encode_c2s(.OpenQuiver)
+            let _ = marrow.Net.send_server(sl[0u64].cat.h_net_channel, raw.view_of())
+        }
+    }
+
+    // Optional 3D bone-attached quiver on `ATTACH_BONE_BODY` when equipped in `accessories`.
+    let pids: [u32; 8] = [0u32; 8]
+    let pn: u32 = marrow.WorldRead.player_list(mut pids)
+    if pn > 0u32 && pids[0u64] != 0u32 {
+        let lpid: u32 = pids[0u64]
+        let wh: u64 = 0u64
+        let wm: u32 = 0u32
+        if marrow.WorldRead.player_uuid(lpid) is .Some((uhi, ulo)) {
+            if acc_find_quiver(sl[0u64].cat, uhi, ulo, 0u8) is .Some(ae) {
+                if ae.visible {
+                    wh = ae.item_hash
+                    wm = ae.meta_id
+                }
+            }
+        }
+        if wh != sl[0u64].ui.last_worn_hash || wm != sl[0u64].ui.last_worn_meta {
+            let eid: ai.EntityId = entity_id_of_u32(lpid)
+            if wh == 0u64 {
+                let _ = marrow.Gpu.entity_attachments_clear(eid)
+            } else {
+                let att: marrow.EntityAttachment = marrow.entity_attachment_default()
+                att.bone = marrow.ATTACH_BONE_BODY
+                att.kind = marrow.ATTACH_KIND_ITEM
+                att.display_ctx = marrow.DISPLAY_CTX_FIXED
+                att.item_hash = wh
+                att.meta_id = wm
+                att.ty = 0.35f32
+                att.tz = 0.18f32
+                att.rz = 180.0f32
+                let arr: [marrow.EntityAttachment; 1] = [att]
+                let _ = marrow.Gpu.entity_attachments_set(eid, arr)
+            }
+            sl[0u64].ui.last_worn_hash = wh
+            sl[0u64].ui.last_worn_meta = wm
+        }
+    }
+
+    release_state(move lease)
+}
+
+/// Screen lifecycle hook: opens `ConfigScreen` on `SCREEN_EVENT_OPEN_CONFIG` (Mod Menu integration).
+pub fn on_screen_lifecycle() needs { marrow.Core, marrow.Ui } {
+    let .Some(ev) = marrow.Ui.screen_event() else { return }
+    if ev.kind != marrow.SCREEN_EVENT_OPEN_CONFIG { return }
+    let .Some(lease) = claim_state() else { return }
+    let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+    if ev.target_mod_hash == sl[0u64].cat.h_mod_id {
+        sl[0u64].ui.config_draft = sl[0u64].cfg
+        sl[0u64].ui.config_open = true
+        sl[0u64].ui.config_host_seen = false
+        sl[0u64].ui.config_has_parent = (ev.flags & marrow.SCREEN_EV_HAS_PARENT) != 0u32
+        let flags: u32 = marrow.SCREEN_FLAG_ALLOW_OVER_MENU | marrow.SCREEN_FLAG_PAUSE | marrow.SCREEN_FLAG_MENU_BG
+        let _ = marrow.Ui.open_local_screen_ex(SCREEN_ID_CONFIG, flags)
+    }
+    release_state(move lease)
+}
+
+/// Client command hook: `/swconfig` opens `ConfigScreen`.
+pub fn on_client_command() needs { marrow.Core, marrow.Ui } {
+    let ce: marrow.CommandEvent = marrow.current_command_event()
+    let raw: str = ce.text.trim()
+    let cmd: str = if raw.starts_with("/") { raw[1u64..raw.len()].clone() } else { raw.clone() }
+    if cmd != "swconfig" { return }
+    let .Some(lease) = claim_state() else { return }
+    let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+    sl[0u64].ui.config_draft = sl[0u64].cfg
+    sl[0u64].ui.config_open = true
+    sl[0u64].ui.config_host_seen = false
+    sl[0u64].ui.config_has_parent = false
+    let _ = marrow.Ui.open_local_screen(SCREEN_ID_CONFIG)
+    marrow.Core.cancel_event()
+    release_state(move lease)
+}
+
+/// 2D HUD and screen render hook.
+pub fn on_hud_2d() needs { marrow.Core, marrow.Ui, marrow.Input, marrow.WorldRead, marrow.Assets, marrow.Net, marrow.Save } {
+    let .Some(lease) = claim_state() else { return }
+    let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+    if marrow.Ui.is_screen_suspended() {
+        release_state(move lease)
+        return
+    }
+    let scr_open: bool = marrow.Ui.gui_screen_open()
+    let scr_id: u32 = marrow.Ui.gui_screen_id()
+
+    if sl[0u64].ui.quiver_open && scr_open && scr_id == SCREEN_ID_QUIVER.to_u32() {
+        let ui_tmp: ClientUiState = std.mem.replace<ClientUiState>(mut sl[0u64].ui, client_ui_new())
+        render_quiver_screen(mut ui_tmp, sl[0u64].cat, sl[0u64].item_ids)
+        sl[0u64].ui = move ui_tmp
+        let i: u64 = 0u64
+        while i < sl[0u64].ui.outbox.len() {
+            let raw: Vec<u8> = encode_c2s(sl[0u64].ui.outbox[i])
+            let _ = marrow.Net.send_server(sl[0u64].cat.h_net_channel, raw.view_of())
+            i += 1u64
+        }
+        sl[0u64].ui.outbox.clear()
+    } else if sl[0u64].ui.config_open && scr_open && scr_id == SCREEN_ID_CONFIG.to_u32() {
+        let done: bool = render_config_screen(mut sl[0u64].ui)
+        if done {
+            sl[0u64].cfg = config_sanitize(sl[0u64].ui.config_draft)
+            let _ = config_save(sl[0u64].cat.h_save_config, sl[0u64].cfg)
+            sl[0u64].cfg_dirty = false
+            let ret_parent: bool = sl[0u64].ui.config_has_parent
+            sl[0u64].ui.config_open = false
+            sl[0u64].ui.config_host_seen = false
+            if ret_parent {
+                let _ = marrow.Ui.open_vanilla_screen(marrow.VANILLA_SCREEN_RETURN_PARENT)
+            } else {
+                let _ = marrow.Ui.close_local_screen()
+            }
+        }
+    } else if !scr_open {
+        let pids: [u32; 4] = [0u32; 4]
+        let pn: u32 = marrow.WorldRead.player_list(mut pids)
+        if pn > 0u32 {
+            render_ingame_hud(sl[0u64].ui, sl[0u64].cat, sl[0u64].cfg, sl[0u64].item_ids, pids[0u64])
+        }
+    }
+    release_state(move lease)
+}
+
+/// Item tooltip and dynamic item-name hook.
+pub fn on_item_tooltip() needs { marrow.Core, marrow.Ui, marrow.WorldRead, marrow.Assets } {
+    let .Some(ctx) = marrow.Ui.tooltip_context() else { return }
+    let .Some(lease) = claim_state() else { return }
+    let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+    handle_item_tooltip(sl[0u64].cat, sl[0u64].cfg, ctx)
+    release_state(move lease)
+}
+
+/// Block interaction hook:
+/// 1. Stick (`#c:rods/wooden`) + RMB on grass/tall_grass/seagrass/tall_seagrass/fern/large_fern -> `simple_handle`.
+/// 2. Mob head + RMB on a horizontal face (`2..=5`) -> places matching `*_wall_head[facing=<face>]`.
+pub fn on_block_interact() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
+    let ev: marrow.EventContext = marrow.Core.event_context()
+    if ev.player_id == 0u32 || ev.item_hash == 0u64 { return }
+    let .Some(lease) = claim_state() else { return }
+    let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+    let pid: u32 = ev.player_id
+    let creative: bool = (ev.flags & EV_CREATIVE) != 0u32
+
+    // 1. In-world Simple Handle conversion.
+    let is_stick: bool = ev.item_hash == sl[0u64].cat.h_mc_stick
+        || marrow.Data.tag_has(sl[0u64].cat.h_tag_rods_wooden, resource.key_from_bits(ev.item_hash))
+    if is_stick {
+        let bh: u64 = ev.block_hash
+        let is_tall: bool = bh == sl[0u64].cat.h_blk_tall_grass || bh == sl[0u64].cat.h_blk_tall_seagrass || bh == sl[0u64].cat.h_blk_large_fern
+        let to_name: str = if bh == sl[0u64].cat.h_blk_short_grass { "minecraft:air" }
+            else if bh == sl[0u64].cat.h_blk_tall_grass { "minecraft:short_grass" }
+            else if bh == sl[0u64].cat.h_blk_seagrass { "minecraft:water" }
+            else if bh == sl[0u64].cat.h_blk_tall_seagrass { "minecraft:seagrass" }
+            else if bh == sl[0u64].cat.h_blk_fern { "minecraft:air" }
+            else if bh == sl[0u64].cat.h_blk_large_fern { "minecraft:fern" }
+            else { "" }
+        if !to_name.is_empty() && marrow.WorldRead.player_item_cooldown(pid, ev.item_hash) <= 0.0f32 {
+            let ty: i32 = ev.y
+            let st_id: u32 = ev.block_state_id
+            if is_tall {
+                let pbuf: [u8; 16] = [0u8; 16]
+                let pn: i32 = marrow.WorldRead.block_state_prop(st_id, "half", mut pbuf)
+                if pn == 5i32 && (std.text.from_utf8_slice(pbuf[0u64..5u64]) ?? "") == "upper" {
+                    ty = ev.y - 1i32
+                    st_id = marrow.WorldRead.get_block(ev.dim, ev.x, ty, ev.z)
+                }
+            }
+            if marrow.WorldRead.player_may_interact(pid, ev.dim, ev.x, ty, ev.z) {
+                if marrow.WorldRead.block_state_id(to_name) is .Some(to_id) {
+                    let hslot: u16 = hand_slot(pid, ev.hand)
+                    let held: marrow.StackHandle = marrow.WorldRead.player_slot_get(pid, hslot)
+                    if !marrow.stack_handle_is_empty(held) && held.key.bits == ev.item_hash {
+                        if !creative {
+                            let nc: u32 = if held.amount <= 1i64 { 0u32 } else { (held.amount - 1i64).to_u32() }
+                            let _ = marrow.WorldWrite.set_player_slot(pid, hslot, make_handle(held.key.bits, nc, stack_meta(held)))
+                        }
+                        if is_tall {
+                            let upper_to: str = if bh == sl[0u64].cat.h_blk_tall_seagrass { "minecraft:water" } else { "minecraft:air" }
+                            if marrow.WorldRead.block_state_id(upper_to) is .Some(uid) {
+                                let _ = marrow.WorldWrite.set_block_flags(ev.dim, ev.x, ty + 1i32, ev.z, uid, 35u32)
+                            }
+                        }
+                        let _ = marrow.WorldWrite.set_block_flags(ev.dim, ev.x, ty, ev.z, to_id, 35u32)
+                        let _ = marrow.WorldWrite.level_event(ev.dim, 2001u32, ev.x, ty, ev.z, st_id)
+                        let dp: marrow.Vec3d = marrow.Vec3d { x: ev.x.to_f64() + 0.5f64, y: ty.to_f64() + 0.5f64, z: ev.z.to_f64() + 0.5f64 }
+                        let zv: marrow.Vec3d = marrow.Vec3d { x: 0.0f64, y: 0.1f64, z: 0.0f64 }
+                        let _ = marrow.WorldWrite.drop_item_ex(ev.dim, dp, zv, make_handle(sl[0u64].cat.h_simple_handle, 1u32, 0u32), 10i32)
+                        let _ = marrow.WorldWrite.player_set_item_cooldown(pid, ev.item_hash, 5i32)
+                        let _ = marrow.WorldWrite.player_swing(pid, ev.hand)
+                        marrow.Core.cancel_event()
+                    }
+                }
+            }
+        }
+        release_state(move lease)
+        return
+    }
+
+    // 2. Mob head placed against a horizontal wall face (2=north, 3=south, 4=west, 5=east).
+    if ev.face >= 2u8 && ev.face <= 5u8 {
+        if catalog_lookup(sl[0u64].cat, ev.item_hash) is .Some(.Head { idx }) {
+            let hs: HeadSpec = head_spec(idx)
+            let (dx, dz, fname): (i32, i32, str) = match ev.face {
+                2u8 => (0i32, -1i32, "north"),
+                3u8 => (0i32, 1i32, "south"),
+                4u8 => (-1i32, 0i32, "west"),
+                _ => (1i32, 0i32, "east"),
+            }
+            let tx: i32 = ev.x + dx
+            let tz: i32 = ev.z + dz
+            let cur: u32 = marrow.WorldRead.get_block(ev.dim, tx, ev.y, tz)
+            let air_id: u32 = marrow.WorldRead.block_state_id("minecraft:air") ?? 0u32
+            if cur == air_id && marrow.WorldRead.player_may_interact(pid, ev.dim, tx, ev.y, tz) {
+                let sname: str = "spartanweaponry:${hs.wall_path}[facing=$fname]"
+                if marrow.WorldRead.block_state_id(sname) is .Some(wid) {
+                    let hslot: u16 = hand_slot(pid, ev.hand)
+                    let held: marrow.StackHandle = marrow.WorldRead.player_slot_get(pid, hslot)
+                    if !marrow.stack_handle_is_empty(held) && held.key.bits == ev.item_hash {
+                        marrow.WorldWrite.set_block(ev.dim, tx, ev.y, tz, wid)
+                        if !creative {
+                            let nc: u32 = if held.amount <= 1i64 { 0u32 } else { (held.amount - 1i64).to_u32() }
+                            let _ = marrow.WorldWrite.set_player_slot(pid, hslot, make_handle(held.key.bits, nc, stack_meta(held)))
+                        }
+                        let _ = marrow.WorldWrite.player_swing(pid, ev.hand)
+                        marrow.Core.cancel_event()
+                    }
+                }
+            }
+        }
+    }
+
+    release_state(move lease)
+}
+
+priv fn do_hammer_slam(st: LiveState, ev: marrow.EventContext) needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite } {
+    let pid: u32 = ev.player_id
+    if marrow.WorldRead.player_item_cooldown(pid, ev.item_hash) > 0.0f32 { return }
+    let (hx, hy, hz): (f64, f64, f64) = match marrow.Core.event_hit() {
+        .Some(eh) => if eh.valid != 0u8 {
+            (ev.x.to_f64() + eh.hit_x.to_f64(), ev.y.to_f64() + eh.hit_y.to_f64(), ev.z.to_f64() + eh.hit_z.to_f64())
+        } else {
+            (ev.x.to_f64() + 0.5f64, ev.y.to_f64() + 1.0f64, ev.z.to_f64() + 0.5f64)
+        },
+        .None => (ev.x.to_f64() + 0.5f64, ev.y.to_f64() + 1.0f64, ev.z.to_f64() + 0.5f64),
+    }
+    let min_p: marrow.Vec3d = marrow.Vec3d { x: hx - 1.5f64, y: hy - 1.5f64, z: hz - 1.5f64 }
+    let max_p: marrow.Vec3d = marrow.Vec3d { x: hx + 1.5f64, y: hy + 1.5f64, z: hz + 1.5f64 }
+    let hits: [ai.EntityId; 32] = [ai.ENTITY_NULL; 32]
+    let n: u32 = marrow.WorldRead.entity_query_box(ev.dim, min_p, max_p, mut hits)
+    let peid: ai.EntityId = entity_id_of_u32(pid)
+    let atk_dmg: f64 = marrow.WorldRead.entity_attr_value(peid, st.cat.h_attr_damage) ?? 5.0f64
+    let slam_dmg: f32 = (atk_dmg * 0.5f64).to_f32()
+    let hslot: u16 = hand_slot(pid, ev.hand)
+    let i: u64 = 0u64
+    while i < n.to_u64() && i < 32u64 {
+        let tid: ai.EntityId = hits[i]
+        if (tid.bits & 0xFFFF_FFFFu64) != pid.to_u64() {
+            if marrow.WorldRead.entity_get(tid) is .Some(ei) {
+                if (ei.flags & marrow.ENTITY_FLAG_LIVING) != 0u32 && ei.type_hash != st.cat.h_ent_armor_stand {
+                    let rad: f64 = ei.yaw.to_f64() * 0.017453292519943295f64
+                    let _ = marrow.WorldWrite.entity_knockback(tid, 1.0f32, std.f64.sin(rad), -std.f64.cos(rad))
+                    let _ = marrow.WorldWrite.apply_damage(tid, st.cat.h_dmg_player, slam_dmg, peid)
+                    if (ev.flags & EV_CREATIVE) == 0u32 {
+                        let _ = marrow.WorldWrite.damage_player_item(pid, hslot, 1u32)
+                    }
+                }
+            }
+        }
+        i += 1u64
+    }
+    let hp: marrow.Vec3d = marrow.Vec3d { x: hx, y: hy, z: hz }
+    let delta: marrow.Vec3d = marrow.Vec3d { x: 0.0f64, y: 0.1f64, z: 0.0f64 }
+    let _ = marrow.WorldWrite.player_swing(pid, ev.hand)
+    marrow.WorldWrite.play_sound(st.cat.h_snd_hammer_slam, 0u64, ev.dim, hp, 1.0f32, 0.6f32, 0u16)
+    let _ = marrow.WorldWrite.spawn_particle(ev.dim, st.cat.h_part_explosion, hp, delta, 0.5f32, 8u32, 0u64, 0u32)
+    let _ = marrow.WorldWrite.player_set_item_cooldown(pid, ev.item_hash, 60i32)
+    let _ = marrow.WorldWrite.player_award_stat(pid, marrow.STAT_ITEM_USED, ev.item_hash, 1i32)
+    marrow.Core.cancel_event()
+}
+
+priv fn do_longbow_release(mut st: LiveState, ev: marrow.EventContext, charge: i32) needs { marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
+    let pid: u32 = ev.player_id
+    let creative: bool = (ev.flags & EV_CREATIVE) != 0u32
+    let inf: bool = item_ench_level(ev.item_hash, ev.meta_id, st.cat.h_ench_infinity) > 0u32
+    let found: Option<(u16, marrow.StackHandle)> = find_ammo_slot(st.cat, pid, false)
+    let (has_slot, ammo_slot, ammo_hash, ammo_count, ammo_meta): (bool, u16, u64, u32, u32) = match found {
+        .Some((sl_i, sh)) => (true, sl_i, sh.key.bits, sh.amount.to_u32(), stack_meta(sh)),
+        .None => if creative || inf { (false, 0u16, st.cat.h_mc_arrow, 1u32, 0u32) } else { return },
+    }
+    let f: f32 = compute_longbow_speed(charge)
+    if f < 0.1f32 { return }
+
+    // Custom Spartan Weaponry arrows require `GAP-SW-01` (custom `AbstractArrow` entity base).
+    // Never fake them or consume the player's ammo.
+    if !catalog_is_vanilla_arrow(st.cat, ammo_hash) {
+        send_msg(mut st, pid, true, "Custom arrow launch requires upcoming Marrow core projectile support (GAP-SW-01).")
+        return
+    }
+    let .Some((pos, yaw, pitch)) = marrow.WorldRead.player_pose(pid) else { return }
+    let eye_h: f64 = (marrow.WorldRead.player_eye_height(pid) ?? 1.62f32).to_f64()
+    let yr: f64 = yaw.to_f64() * 0.017453292519943295f64
+    let pr: f64 = pitch.to_f64() * 0.017453292519943295f64
+    let speed: f64 = (f * 3.0f32).to_f64()
+    let vx: f64 = -std.f64.sin(yr) * std.f64.cos(pr) * speed
+    let vy: f64 = -std.f64.sin(pr) * speed
+    let vz: f64 = std.f64.cos(yr) * std.f64.cos(pr) * speed
+    let spawn_pos: marrow.Vec3d = marrow.Vec3d { x: pos.x, y: pos.y + eye_h - 0.1f64, z: pos.z }
+    let pwr: u32 = item_ench_level(ev.item_hash, ev.meta_id, st.cat.h_ench_power)
+    let dmg: f32 = if pwr > 0u32 { 2.0f32 + pwr.to_f32() * 0.5f32 + 0.5f32 } else { 2.0f32 }
+    let crit: i32 = if f >= 1.25f32 { 1i32 } else { 0i32 }
+    let flame: i32 = if item_ench_level(ev.item_hash, ev.meta_id, st.cat.h_ench_flame) > 0u32 { 2000i32 } else { 0i32 }
+    let free_shot: bool = creative || (inf && ammo_hash == st.cat.h_mc_arrow)
+    let pickup: i32 = if free_shot { 2i32 } else { 1i32 }
+    let ent_hash: u64 = if ammo_hash == st.cat.h_mc_spectral_arrow { st.cat.h_mc_spectral_arrow } else { st.cat.h_mc_arrow }
+    let snbt: str = "{Motion:[${vx}d,${vy}d,${vz}d],damage:${dmg}d,crit:${crit}b,pickup:${pickup}b,Fire:${flame}s}"
+    let _ = marrow.WorldWrite.spawn_entity_nbt(ev.dim, spawn_pos, ent_hash, snbt)
+    let pitch_s: f32 = 1.0f32 / (rng_next_f32(mut st.rng) * 0.4f32 + 1.2f32) + f * 0.5f32
+    marrow.WorldWrite.play_sound(st.cat.h_snd_arrow_shoot, 0u64, ev.dim, pos, 1.0f32, pitch_s, 0u16)
+    if !creative {
+        let _ = marrow.WorldWrite.damage_player_item(pid, hand_slot(pid, ev.hand), 1u32)
+    }
+    if !free_shot && has_slot {
+        let nc: u32 = if ammo_count <= 1u32 { 0u32 } else { ammo_count - 1u32 }
+        let _ = marrow.WorldWrite.set_player_slot(pid, ammo_slot, make_handle(ammo_hash, nc, ammo_meta))
+    }
+    let _ = marrow.WorldWrite.player_award_stat(pid, marrow.STAT_ITEM_USED, ev.item_hash, 1i32)
+}
+
+priv fn do_crossbow_release(mut st: LiveState, ev: marrow.EventContext, traits: u64, charge: i32) needs { marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
+    let pid: u32 = ev.player_id
+    let creative: bool = (ev.flags & EV_CREATIVE) != 0u32
+    let snbt: str = read_custom_data_snbt(ev.item_hash, ev.meta_id)
+    let xm: CrossbowMeta = parse_crossbow_meta(snbt)
+    if xm.charged {
+        // Custom bolt entity requires `GAP-SW-01`; keep loaded bolt intact without faking a shot.
+        send_msg(mut st, pid, true, "Heavy Crossbow bolt firing requires upcoming Marrow core projectile support (GAP-SW-01).")
+        return
+    }
+    let qc: u32 = item_ench_level(ev.item_hash, ev.meta_id, st.cat.h_ench_quick_charge)
+    let full: i32 = compute_crossbow_load_ticks(traits, qc)
+    if charge < full { return }
+    let found: Option<(u16, marrow.StackHandle)> = find_ammo_slot(st.cat, pid, true)
+    let (has_slot, bslot, bhash, bcnt, bmeta): (bool, u16, u64, u32, u32) = match found {
+        .Some((si, sh)) => (true, si, sh.key.bits, sh.amount.to_u32(), stack_meta(sh)),
+        .None => if creative { (false, 0u16, st.cat.h_bolt, 1u32, 0u32) } else { return },
+    }
+    let bidx: u8 = match catalog_lookup(st.cat, bhash) {
+        .Some(.Ammo { idx, is_bolt, .. }) => if is_bolt { idx } else { 11u8 },
+        _ => 11u8,
+    }
+    let multi: bool = item_ench_level(ev.item_hash, ev.meta_id, st.cat.h_ench_multishot) > 0u32
+    let loaded_cnt: u8 = if multi { 3u8 } else { 1u8 }
+    let patch: str = build_crossbow_patch_snbt(CrossbowMeta { charged: true, bolt_idx: bidx, bolt_count: loaded_cnt })
+    let new_meta: u32 = marrow.WorldWrite.component_intern_snbt(ev.meta_id, marrow.SNBT_ITEM_COMPONENTS, patch)
+    if new_meta == META_INVALID { return }
+    let hslot: u16 = hand_slot(pid, ev.hand)
+    let _ = marrow.WorldWrite.set_player_slot(pid, hslot, make_handle(ev.item_hash, 1u32, new_meta))
+    if !creative && has_slot {
+        let nc: u32 = if bcnt <= 1u32 { 0u32 } else { bcnt - 1u32 }
+        let _ = marrow.WorldWrite.set_player_slot(pid, bslot, make_handle(bhash, nc, bmeta))
+    }
+    let pos: marrow.Vec3d = marrow.WorldRead.player_pos(pid)
+    marrow.WorldWrite.play_sound(st.cat.h_snd_xbow_end, 0u64, ev.dim, pos, 1.0f32, 1.0f32, 0u16)
+}
+
+/// Item action hook (strictly dispatches sub-event flags before plain `useOn` / `use`).
+pub fn on_item_action() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Data, marrow.Net } {
+    let ev: marrow.EventContext = marrow.Core.event_context()
+    if ev.player_id == 0u32 || ev.item_hash == 0u64 { return }
+    // Ignore slot-stacking and use-first sub-events (never treat them as plain `use()`).
+    if (ev.flags & (marrow.EV_FLAG_ITEM_STACK_ON_ME | marrow.EV_FLAG_ITEM_STACK_ON_OTHER | marrow.EV_FLAG_USE_FIRST)) != 0u32 {
+        return
+    }
+    let .Some(lease) = claim_state() else { return }
+    let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+    let .Some(kind) = catalog_lookup(sl[0u64].cat, ev.item_hash) else {
+        release_state(move lease)
+        return
+    }
+    let pid: u32 = ev.player_id
+    let sneaking: bool = (ev.flags & EV_SNEAKING) != 0u32
+    let creative: bool = (ev.flags & EV_CREATIVE) != 0u32
+
+    // Sub-event: crafted -> initialize throwing-weapon UUID + `Original = true`.
+    if (ev.flags & marrow.EV_FLAG_ITEM_CRAFTED) != 0u32 {
+        if kind is .Weapon { arch, .. } {
+            let a: ArchetypeSpec = archetype_spec(arch)
+            if a.wtype == WTYPE_THROWING {
+                let uhi: u64 = rng_next_u64(mut sl[0u64].rng)
+                let ulo: u64 = rng_next_u64(mut sl[0u64].rng)
+                let tm: ThrowingMeta = ThrowingMeta { ammo_used: 0i32, original: true, has_tag: true, uid_hi: uhi, uid_lo: ulo }
+                let snbt: str = build_throwing_patch_snbt(tm, a.max_ammo.to_i32(), -1i32)
+                let nm: u32 = marrow.WorldWrite.component_intern_snbt(ev.meta_id, marrow.SNBT_ITEM_COMPONENTS, snbt)
+                if nm != META_INVALID {
+                    let _ = marrow.WorldWrite.item_crafted_set_meta(nm)
+                }
+            }
+        }
+        release_state(move lease)
+        return
+    }
+
+    // Sub-event: finish use -> clear tracked hold state.
+    if (ev.flags & marrow.EV_FLAG_ITEM_FINISH_USE) != 0u32 {
+        let ti: u64 = find_or_add_track(mut sl[0u64], pid)
+        sl[0u64].tracks[ti].using_hash = 0u64
+        sl[0u64].tracks[ti].blocking_melee = false
+        sl[0u64].tracks[ti].xbow_sound_stage = 0u8
+        send_use_state(sl[0u64], pid, 0u64, 0u16, 0u16, false)
+        release_state(move lease)
+        return
+    }
+
+    // Sub-event: continuous use tick.
+    if (ev.flags & marrow.EV_FLAG_ITEM_USE_TICK) != 0u32 {
+        let ti: u64 = find_or_add_track(mut sl[0u64], pid)
+        let rem: u32 = ev.block_state_id
+        let used: i32 = if rem >= USE_DURATION_HOLD { 0i32 } else { (USE_DURATION_HOLD - rem).to_i32() }
+        sl[0u64].tracks[ti].using_hash = ev.item_hash
+        sl[0u64].tracks[ti].using_hand = ev.hand
+        sl[0u64].tracks[ti].using_last_tick = sl[0u64].server_tick
+        if kind is .Weapon { arch, traits, .. } {
+            sl[0u64].tracks[ti].blocking_melee = (traits & TRAIT_BLOCK_MELEE) != 0u64 && !sneaking
+            if arch == ARCH_HEAVY_CROSSBOW {
+                let xm: CrossbowMeta = parse_crossbow_meta(read_custom_data_snbt(ev.item_hash, ev.meta_id))
+                if !xm.charged {
+                    let qc: u32 = item_ench_level(ev.item_hash, ev.meta_id, sl[0u64].cat.h_ench_quick_charge)
+                    let full: i32 = compute_crossbow_load_ticks(traits, qc)
+                    let pos: marrow.Vec3d = marrow.WorldRead.player_pos(pid)
+                    if used >= 2i32 && sl[0u64].tracks[ti].xbow_sound_stage == 0u8 {
+                        marrow.WorldWrite.play_sound(sl[0u64].cat.h_snd_xbow_start, 0u64, ev.dim, pos, 0.5f32, 1.0f32, 0u16)
+                        sl[0u64].tracks[ti].xbow_sound_stage = 1u8
+                    } else if used * 2i32 >= full && sl[0u64].tracks[ti].xbow_sound_stage == 1u8 {
+                        marrow.WorldWrite.play_sound(sl[0u64].cat.h_snd_xbow_mid, 0u64, ev.dim, pos, 0.5f32, 1.0f32, 0u16)
+                        sl[0u64].tracks[ti].xbow_sound_stage = 2u8
+                    }
+                    let ut: u16 = if used > 60000i32 { 60000u16 } else { used.to_u16() }
+                    send_use_state(sl[0u64], pid, ev.item_hash, ut, full.to_u16(), ev.hand == 1u8)
+                }
+            }
+        }
+        release_state(move lease)
+        return
+    }
+
+    // Sub-event: release using.
+    if (ev.flags & marrow.EV_FLAG_ITEM_RELEASE_USE) != 0u32 {
+        let ti: u64 = find_or_add_track(mut sl[0u64], pid)
+        sl[0u64].tracks[ti].using_hash = 0u64
+        sl[0u64].tracks[ti].blocking_melee = false
+        sl[0u64].tracks[ti].xbow_sound_stage = 0u8
+        send_use_state(sl[0u64], pid, 0u64, 0u16, 0u16, false)
+        let rem: u32 = ev.block_state_id
+        let charge: i32 = if rem >= USE_DURATION_HOLD { 0i32 } else { (USE_DURATION_HOLD - rem).to_i32() }
+        if kind is .Weapon { arch, traits, .. } {
+            if arch == ARCH_LONGBOW {
+                do_longbow_release(mut sl[0u64], ev, charge)
+            } else if arch == ARCH_HEAVY_CROSSBOW {
+                do_crossbow_release(mut sl[0u64], ev, traits, charge)
+            } else if arch == ARCH_DAGGER || archetype_spec(arch).wtype == WTYPE_THROWING {
+                if charge > 2i32 {
+                    send_msg(mut sl[0u64], pid, true, "Throwing weapon projectiles require upcoming Marrow core support (GAP-SW-01).")
+                }
+            }
+        }
+        release_state(move lease)
+        return
+    }
+
+    // Plain `useOn` (block-targeted, `face <= 5`).
+    if ev.face <= 5u8 {
+        if kind is .Weapon { traits, .. } {
+            if (traits & TRAIT_HAMMER_SLAM) != 0u64 {
+                do_hammer_slam(sl[0u64], ev)
+            }
+        }
+        release_state(move lease)
+        return
+    }
+
+    // Plain in-air `use` (`face == 255`).
+    match kind {
+        .Quiver { idx, slots, .. } => {
+            let hslot: u16 = hand_slot(pid, ev.hand)
+            if sneaking {
+                let snbt: str = read_custom_data_snbt(ev.item_hash, ev.meta_id)
+                let qm: QuiverMeta = parse_quiver_meta(snbt, slots)
+                qm.ammo_collect = !qm.ammo_collect
+                let qslots: [QStack; 12] = read_quiver_slots(ev.meta_id, slots)
+                let nm: u32 = write_quiver_meta_id(ev.meta_id, qslots, slots, qm)
+                let _ = marrow.WorldWrite.set_player_slot(pid, hslot, make_handle(ev.item_hash, 1u32, nm))
+                let msg: str = if qm.ammo_collect { "Ammo Collect: §aEnabled" } else { "Ammo Collect: §cDisabled" }
+                send_msg(mut sl[0u64], pid, true, msg)
+            } else {
+                open_quiver_session(mut sl[0u64], pid, .PlayerSlot { slot: hslot }, ev.item_hash, ev.meta_id, idx)
+            }
+            marrow.Core.cancel_event()
+        },
+        .WeaponOil => {
+            let oil: OilState = parse_oil_state(read_custom_data_snbt(ev.item_hash, ev.meta_id), sl[0u64].cfg)
+            if oil.oil_id != OIL_NONE {
+                let opp_hand: u8 = if ev.hand == 0u8 { 1u8 } else { 0u8 }
+                let opp_slot: u16 = hand_slot(pid, opp_hand)
+                let opp: marrow.StackHandle = marrow.WorldRead.player_slot_get(pid, opp_slot)
+                if marrow.stack_handle_is_empty(opp) || !is_oilable_item(sl[0u64].cat, opp.key.bits) {
+                    send_msg(mut sl[0u64], pid, true, "§cCannot apply oil: hold an oilable weapon in the opposite hand")
+                } else {
+                    let opp_meta: u32 = stack_meta(opp)
+                    let cur_oil: OilState = parse_oil_state(read_custom_data_snbt(opp.key.bits, opp_meta), sl[0u64].cfg)
+                    if oil_state_is_active(cur_oil) {
+                        send_msg(mut sl[0u64], pid, true, "§cThat weapon is already coated with oil")
+                    } else {
+                        let sp: OilSpec = oil_spec(oil.oil_id)
+                        let max_u: i32 = if sp.sustained { sl[0u64].cfg.oil_uses_long } else { sl[0u64].cfg.oil_uses_normal }
+                        let applied: OilState = OilState { oil_id: oil.oil_id, potion_idx: oil.potion_idx, uses: max_u, max_uses: max_u }
+                        let patch: str = build_weapon_oil_patch_snbt(applied)
+                        let nm: u32 = marrow.WorldWrite.component_intern_snbt(opp_meta, marrow.SNBT_ITEM_COMPONENTS, patch)
+                        if nm != META_INVALID {
+                            let _ = marrow.WorldWrite.set_player_slot(pid, opp_slot, make_handle(opp.key.bits, 1u32, nm))
+                            if !creative {
+                                let hslot: u16 = hand_slot(pid, ev.hand)
+                                let held: marrow.StackHandle = marrow.WorldRead.player_slot_get(pid, hslot)
+                                let nc: u32 = if held.amount <= 1i64 { 0u32 } else { (held.amount - 1i64).to_u32() }
+                                let _ = marrow.WorldWrite.set_player_slot(pid, hslot, make_handle(ev.item_hash, nc, ev.meta_id))
+                                give_or_drop(pid, sl[0u64].cat.h_glass_bottle, 1u32, 0u32, 64u32)
+                            }
+                            let pos: marrow.Vec3d = marrow.WorldRead.player_pos(pid)
+                            marrow.WorldWrite.play_sound(sl[0u64].cat.h_snd_oil_applied, 0u64, ev.dim, pos, 1.0f32, 1.0f32, 0u16)
+                            send_msg(mut sl[0u64], pid, true, "Applied ${sp.fallback_name} ($max_u uses)")
+                            marrow.Core.cancel_event()
+                        }
+                    }
+                }
+            }
+        },
+        .Dynamite => {
+            send_msg(mut sl[0u64], pid, true, "Dynamite detonation requires upcoming Marrow core explosion support (GAP-SW-01/03).")
+            marrow.Core.cancel_event()
+        },
+        _ => {},
+    }
+
+    release_state(move lease)
+}
+
+/// Combat damage hook: `MeleeBlock` parry, `TwoHanded` penalty, all `DamageBonus` traits,
+/// empty throwing-weapon punch damage + per-ammo wear, `WeaponOil` + `PotionOil` effects & uses,
+/// `Nausea`, `DamageAbsorb`, and `damage_boosted` / `damage_reduced` / `oil_damage_boosted` particles.
+pub fn on_combat_damage() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
+    let ci: marrow.CombatEventInfo = marrow.Core.combat_info()
+    if ci.damage_in <= 0.0f32 || !std.f32.is_finite(ci.damage_in) { return }
+    let skip_mask: u32 = marrow.COMBAT_FLAG_ITEM_ENTITY | marrow.COMBAT_FLAG_PROJECTILE
+        | marrow.COMBAT_FLAG_IS_FIRE | marrow.COMBAT_FLAG_IS_FALL | marrow.COMBAT_FLAG_IS_EXPLOSION
+    if (ci.flags & skip_mask) != 0u32 || (ci.flags & marrow.COMBAT_FLAG_DIRECT) == 0u32 {
+        return
+    }
+    if ci.attacker_id == 0u64 || ci.target_id == 0u64 { return }
+
+    let .Some(lease) = claim_state() else { return }
+    let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+    let atk_eid: ai.EntityId = ai.EntityId { bits: ci.attacker_id }
+    let vic_eid: ai.EntityId = ai.EntityId { bits: ci.target_id }
+    let atk_pid: u32 = (ci.attacker_id & 0xFFFF_FFFFu64).to_u32()
+    let vic_pid: u32 = (ci.target_id & 0xFFFF_FFFFu64).to_u32()
+
+    // 1. Parrying dagger `MeleeBlock` check on victim.
+    if (ci.flags & marrow.COMBAT_FLAG_BYPASSES_ARMOR) == 0u32 {
+        let ti: u64 = 0u64
+        while ti < sl[0u64].tracks.len() {
+            if sl[0u64].tracks[ti].player_id == vic_pid && sl[0u64].tracks[ti].blocking_melee {
+                let bh: u8 = sl[0u64].tracks[ti].using_hand
+                let bslot: u16 = hand_slot(vic_pid, bh)
+                let vp: marrow.Vec3d = marrow.WorldRead.player_pos(vic_pid)
+                let vdim: i32 = marrow.WorldRead.player_dim(vic_pid)
+                if marrow.WorldRead.entity_get(atk_eid) is .Some(aei) {
+                    let _ = marrow.WorldWrite.entity_knockback(atk_eid, 0.3f32, vp.x - aei.pos.x, vp.z - aei.pos.z)
+                }
+                let wear: u32 = compute_parry_wear(ci.damage_in)
+                let _ = marrow.WorldWrite.damage_player_item(vic_pid, bslot, wear)
+                marrow.WorldWrite.play_sound(sl[0u64].cat.h_snd_parry, 0u64, vdim, vp, 0.8f32, 0.8f32, 0u16)
+                marrow.Core.cancel_event()
+                release_state(move lease)
+                return
+            }
+            ti += 1u64
+        }
+    }
+
+    let atk_vitals: Option<marrow.PlayerVitals> = marrow.WorldRead.player_vitals(atk_pid)
+    let vic_vitals: Option<marrow.PlayerVitals> = marrow.WorldRead.player_vitals(vic_pid)
+    let atk_is_player: bool = atk_vitals.is_some()
+    let vic_is_player: bool = vic_vitals.is_some()
+
+    let atk_main: marrow.StackHandle = if atk_is_player {
+        marrow.WorldRead.player_slot_get(atk_pid, hand_slot(atk_pid, 0u8))
+    } else {
+        marrow.WorldRead.entity_item(atk_eid, marrow.ENTITY_HAND_MAIN)
+    }
+    let atk_off: marrow.StackHandle = if atk_is_player {
+        marrow.WorldRead.player_slot_get(atk_pid, SLOT_OFFHAND)
+    } else {
+        marrow.WorldRead.entity_item(atk_eid, marrow.ENTITY_HAND_OFF)
+    }
+    let vic_main: marrow.StackHandle = if vic_is_player {
+        marrow.WorldRead.player_slot_get(vic_pid, hand_slot(vic_pid, 0u8))
+    } else {
+        marrow.WorldRead.entity_item(vic_eid, marrow.ENTITY_HAND_MAIN)
+    }
+
+    let vic_info: Option<marrow.EntityInfo> = marrow.WorldRead.entity_get(vic_eid)
+    let vic_type: u64 = match vic_info { .Some(vi) => vi.type_hash, .None => 0u64 }
+    let vic_yaw: f32 = if vic_is_player {
+        match marrow.WorldRead.player_pose(vic_pid) { .Some((_, y, _)) => y, .None => 0.0f32 }
+    } else {
+        match vic_info { .Some(vi) => vi.yaw, .None => 0.0f32 }
+    }
+    let atk_yaw: f32 = if atk_is_player {
+        match marrow.WorldRead.player_pose(atk_pid) { .Some((_, y, _)) => y, .None => 0.0f32 }
+    } else {
+        match marrow.WorldRead.entity_get(atk_eid) { .Some(ai_i) => ai_i.yaw, .None => 0.0f32 }
+    }
+
+    let vic_no_head: bool = marrow.stack_handle_is_empty(marrow.WorldRead.entity_item(vic_eid, marrow.ENTITY_ARMOR_HEAD))
+    let vic_no_chest: bool = marrow.stack_handle_is_empty(marrow.WorldRead.entity_item(vic_eid, marrow.ENTITY_ARMOR_CHEST))
+    let vic_no_legs: bool = marrow.stack_handle_is_empty(marrow.WorldRead.entity_item(vic_eid, marrow.ENTITY_ARMOR_LEGS))
+    let vic_no_feet: bool = marrow.stack_handle_is_empty(marrow.WorldRead.entity_item(vic_eid, marrow.ENTITY_ARMOR_FEET))
+    let vic_armor: f32 = (marrow.WorldRead.entity_attr_value(vic_eid, sl[0u64].cat.h_attr_armor) ?? 0.0f64).to_f32()
+    let vic_undead: bool = vic_type != 0u64 && marrow.Data.tag_has(sl[0u64].cat.h_tag_undead, resource.key_from_bits(vic_type))
+    let atk_riding: bool = match atk_vitals { .Some(v) => v.vehicle.bits != 0u64, .None => false }
+
+    let dmg: f32 = ci.damage_in
+    let orig_dmg: f32 = ci.damage_in
+    let trait_boosted: bool = false
+    let oil_boosted: bool = false
+
+    let am_hash: u64 = if marrow.stack_handle_is_empty(atk_main) { ci.weapon_hash } else { atk_main.key.bits }
+    let am_meta: u32 = stack_meta(atk_main)
+
+    // 2. Attacker weapon traits + throwing-weapon empty punch / per-ammo wear + Nausea.
+    if catalog_lookup(sl[0u64].cat, am_hash) is .Some(.Weapon { arch, traits, .. }) {
+        let facts: MeleeHitFacts = MeleeHitFacts {
+            attacker_offhand_occupied: !marrow.stack_handle_is_empty(atk_off)
+            attacker_riding: atk_riding
+            attacker_yaw: atk_yaw
+            victim_yaw: vic_yaw
+            victim_no_head: vic_no_head
+            victim_no_chest: vic_no_chest
+            victim_no_legs: vic_no_legs
+            victim_no_feet: vic_no_feet
+            victim_armor: vic_armor
+            victim_undead: vic_undead
+        }
+        let mr: MeleeDamageResult = compute_melee_damage(dmg, traits, facts, sl[0u64].cfg)
+        dmg = mr.damage
+        trait_boosted = mr.boosted
+
+        if (traits & TRAIT_NAUSEA) != 0u64 && vic_no_head {
+            let _ = marrow.WorldWrite.player_effect(ci.target_id, sl[0u64].cat.h_eff_nausea, 200i32, 1u8, false, true)
+        }
+
+        let a: ArchetypeSpec = archetype_spec(arch)
+        if a.wtype == WTYPE_THROWING {
+            let exp_lvl: u32 = item_ench_level(am_hash, am_meta, sl[0u64].cat.h_ench_expanse)
+            let max_a: i32 = compute_throwing_max_ammo(a.max_ammo, exp_lvl)
+            let tm: ThrowingMeta = parse_throwing_meta(read_custom_data_snbt(am_hash, am_meta), max_a)
+            if tm.ammo_used >= max_a {
+                dmg = 1.0f32
+                trait_boosted = false
+            } else if atk_is_player {
+                let is_cr: bool = match atk_vitals { .Some(v) => v.game_mode == marrow.GAME_MODE_CREATIVE, .None => false }
+                if !is_cr {
+                    let mslot: u16 = hand_slot(atk_pid, 0u8)
+                    if marrow.WorldRead.player_item_details(atk_pid, mslot) is .Some(det) {
+                        let wr: ThrowingWearResult = apply_throwing_wear(tm.ammo_used, det.damage.to_i32(), max_a, det.max_damage.to_i32(), tm.original, 2i32)
+                        if wr.remove_stack {
+                            let _ = marrow.WorldWrite.set_player_slot(atk_pid, mslot, marrow.stack_handle_empty())
+                        } else {
+                            let ntm: ThrowingMeta = tm
+                            ntm.ammo_used = wr.ammo_used
+                            let patch: str = build_throwing_patch_snbt(ntm, max_a, wr.damage)
+                            let nm: u32 = marrow.WorldWrite.component_intern_snbt(am_meta, marrow.SNBT_ITEM_COMPONENTS, patch)
+                            if nm != META_INVALID {
+                                let _ = marrow.WorldWrite.set_player_slot(atk_pid, mslot, make_handle(am_hash, 1u32, nm))
+                            }
+                        }
+                        if wr.broke_unit {
+                            let ap: marrow.Vec3d = marrow.WorldRead.player_pos(atk_pid)
+                            marrow.WorldWrite.play_sound(sl[0u64].cat.h_snd_item_break, 0u64, marrow.WorldRead.player_dim(atk_pid), ap, 0.8f32, 1.0f32, 0u16)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. Weapon oil effect + atomic use decrement.
+    if am_meta != 0u32 && is_oilable_item(sl[0u64].cat, am_hash) {
+        let oil: OilState = parse_oil_state(read_custom_data_snbt(am_hash, am_meta), sl[0u64].cfg)
+        if oil_state_is_active(oil) {
+            let before_oil: f32 = dmg
+            let sp: OilSpec = oil_spec(oil.oil_id)
+            if oil.oil_id == OIL_POTION && oil.potion_idx.to_u64() < POTION_OIL_COUNT {
+                let ps: PotionOilSpec = potion_oil_spec(oil.potion_idx)
+                let dur: i32 = if ps.instant { 1i32 } else {
+                    let d: i32 = std.f32.floor(ps.duration_ticks.to_f32() * sl[0u64].cfg.potion_oil_dur_mod).to_i32()
+                    if d < 1i32 { 1i32 } else { d }
+                }
+                let _ = marrow.WorldWrite.player_effect(ci.target_id, prim.id_hash_full(ps.effect_id), dur, ps.amplifier, false, true)
+                oil_boosted = true
+            } else {
+                let matched: bool = oil_pred_matches(sl[0u64].cat, sp.pred, vic_type)
+                dmg = compute_oil_damage(dmg, oil.oil_id, matched, sl[0u64].cfg)
+                if !sp.mob_effect.is_empty() && sp.effect_ticks > 0i32 {
+                    let _ = marrow.WorldWrite.player_effect(ci.target_id, prim.id_hash_full(sp.mob_effect), sp.effect_ticks, sp.effect_amp, false, true)
+                }
+                if dmg != before_oil { oil_boosted = true }
+            }
+            if atk_is_player {
+                let is_cr: bool = match atk_vitals { .Some(v) => v.game_mode == marrow.GAME_MODE_CREATIVE, .None => false }
+                if !is_cr {
+                    let noil: OilState = oil
+                    noil.uses = oil.uses - 1i32
+                    let patch: str = build_weapon_oil_patch_snbt(noil)
+                    let nm: u32 = marrow.WorldWrite.component_intern_snbt(am_meta, marrow.SNBT_ITEM_COMPONENTS, patch)
+                    if nm != META_INVALID {
+                        let mslot: u16 = hand_slot(atk_pid, 0u8)
+                        let _ = marrow.WorldWrite.set_player_slot(atk_pid, mslot, make_handle(am_hash, 1u32, nm))
+                    }
+                    if noil.uses <= 0i32 {
+                        send_msg(mut sl[0u64], atk_pid, true, "§e${sp.fallback_name} on your weapon has worn off")
+                    }
+                }
+            }
+        }
+    }
+
+    // 4. Victim `DamageAbsorb` trait (saber / rapier).
+    if !marrow.stack_handle_is_empty(vic_main) {
+        if catalog_lookup(sl[0u64].cat, vic_main.key.bits) is .Some(.Weapon { traits: vt, .. }) {
+            if (vt & TRAIT_DAMAGE_ABSORB) != 0u64 {
+                let (nd, wear): (f32, u32) = compute_damage_absorbed(dmg, sl[0u64].cfg.damage_absorb_factor)
+                dmg = nd
+                if vic_is_player && wear > 0u32 {
+                    let _ = marrow.WorldWrite.damage_player_item(vic_pid, hand_slot(vic_pid, 0u8), wear)
+                }
+            }
+        }
+    }
+
+    if dmg != orig_dmg {
+        marrow.WorldWrite.set_damage_out(dmg)
+    }
+
+    // 5. Emit damage-modified particles at victim center.
+    if vic_info is .Some(vi) {
+        let mid_y: f64 = (vi.bb_min.y + vi.bb_max.y) * 0.5f64
+        let pp: marrow.Vec3d = marrow.Vec3d { x: vi.pos.x, y: mid_y, z: vi.pos.z }
+        let dl: marrow.Vec3d = marrow.Vec3d { x: 0.2f64, y: 0.2f64, z: 0.2f64 }
+        if trait_boosted && dmg > orig_dmg {
+            let _ = marrow.WorldWrite.spawn_particle(vi.dim, sl[0u64].cat.h_part_boost, pp, dl, 0.5f32, 8u32, 0u64, 0u32)
+        } else if dmg < orig_dmg {
+            let _ = marrow.WorldWrite.spawn_particle(vi.dim, sl[0u64].cat.h_part_reduce, pp, dl, 0.5f32, 8u32, 0u64, 0u32)
+        }
+        if oil_boosted {
+            let _ = marrow.WorldWrite.spawn_particle(vi.dim, sl[0u64].cat.h_part_oil, pp, dl, 0.5f32, 8u32, 0u64, 0u32)
+        }
+    }
+
+    release_state(move lease)
+}
+
+/// Global loot modifier hook: chest loot injection (3 tables) and `Decapitate` (20 mob/player heads).
+pub fn on_loot_modify() needs { marrow.Core, marrow.WorldWrite } {
+    let .Some(info) = marrow.WorldWrite.loot_info() else { return }
+    let .Some(lease) = claim_state() else { return }
+    let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+
+    if sl[0u64].cfg.loot_village_weaponsmith && info.table_hash == sl[0u64].cat.h_lt_weaponsmith {
+        let _ = marrow.loot_add_table(sl[0u64].cat.h_inj_weaponsmith)
+    } else if sl[0u64].cfg.loot_village_fletcher && info.table_hash == sl[0u64].cat.h_lt_fletcher {
+        let _ = marrow.loot_add_table(sl[0u64].cat.h_inj_fletcher)
+    } else if sl[0u64].cfg.loot_end_city && info.table_hash == sl[0u64].cat.h_lt_end_city {
+        let _ = marrow.loot_add_table(sl[0u64].cat.h_inj_end_city)
+    }
+
+    if !sl[0u64].cfg.disable_new_head_drops
+        && (info.flags & marrow.LOOT_FLAG_KILLER_IS_PLAYER) != 0u32
+        && info.entity_type_hash != 0u64
+        && info.tool_hash != 0u64
+    {
+        if catalog_lookup(sl[0u64].cat, info.tool_hash) is .Some(.Weapon { traits, .. }) {
+            if (traits & TRAIT_DECAPITATE) != 0u64 {
+                let skull_h: u64 = decapitate_skull_for_entity(info.entity_type_hash)
+                if skull_h != 0u64 {
+                    let roll: f32 = rng_next_f32(mut sl[0u64].rng) * 100.0f32
+                    if roll < sl[0u64].cfg.decapitate_pct {
+                        let _ = marrow.loot_add(skull_h, 1u32, 0u32)
+                    }
+                }
+            }
+        }
+    }
+
+    release_state(move lease)
+}
+
+/// Stateful custom crafting hook: `spartanweaponry:apply_oil` (1 `weapon_oil` + 1 oilable weapon -> oiled weapon + glass bottle).
+pub fn on_craft_eval() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
+    let .Some(inp) = marrow.WorldWrite.craft_input() else { return }
+    let .Some(lease) = claim_state() else { return }
+    let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+    if inp.recipe_hash != sl[0u64].cat.h_recipe_apply_oil || sl[0u64].cfg.disable_oil_recipes {
+        release_state(move lease)
+        return
+    }
+    let oil_idx: i32 = -1i32
+    let wep_idx: i32 = -1i32
+    let i: u64 = 0u64
+    while i < inp.slots.len() {
+        let s: marrow.StackHandle = inp.slots[i]
+        if !marrow.stack_handle_is_empty(s) {
+            if s.key.bits == sl[0u64].cat.h_weapon_oil {
+                if oil_idx >= 0i32 { release_state(move lease); return }
+                oil_idx = i.to_i32()
+            } else if is_oilable_item(sl[0u64].cat, s.key.bits) {
+                if wep_idx >= 0i32 { release_state(move lease); return }
+                wep_idx = i.to_i32()
+            } else {
+                release_state(move lease)
+                return
+            }
+        }
+        i += 1u64
+    }
+    if oil_idx < 0i32 || wep_idx < 0i32 {
+        release_state(move lease)
+        return
+    }
+    let oil_s: marrow.StackHandle = inp.slots[oil_idx.to_u64()]
+    let wep_s: marrow.StackHandle = inp.slots[wep_idx.to_u64()]
+    let oil: OilState = parse_oil_state(read_custom_data_snbt(oil_s.key.bits, stack_meta(oil_s)), sl[0u64].cfg)
+    if oil.oil_id == OIL_NONE {
+        release_state(move lease)
+        return
+    }
+    let sp: OilSpec = oil_spec(oil.oil_id)
+    let max_u: i32 = if sp.sustained { sl[0u64].cfg.oil_uses_long } else { sl[0u64].cfg.oil_uses_normal }
+    let applied: OilState = OilState { oil_id: oil.oil_id, potion_idx: oil.potion_idx, uses: max_u, max_uses: max_u }
+    let patch: str = build_weapon_oil_patch_snbt(applied)
+    let nm: u32 = marrow.WorldWrite.component_intern_snbt(stack_meta(wep_s), marrow.SNBT_ITEM_COMPONENTS, patch)
+    if nm != META_INVALID {
+        let rems: Vec<marrow.StackHandle> = Vec.filled<marrow.StackHandle>(inp.slots.len(), marrow.stack_handle_empty())
+        rems[oil_idx.to_u64()] = make_handle(sl[0u64].cat.h_glass_bottle, 1u32, 0u32)
+        let _ = marrow.WorldWrite.set_craft_output(make_handle(wep_s.key.bits, 1u32, nm), rems.view_of())
+    }
+    release_state(move lease)
+}
+
+priv fn resolve_target_player(token: str, sender_id: u32) -> u32 needs { marrow.WorldRead } {
+    if (token == "@s" || token == "@p") && sender_id != 0u32 {
+        return sender_id
+    }
+    let pids: [u32; 128] = [0u32; 128]
+    let n: u32 = marrow.WorldRead.player_list(mut pids)
+    if token == "@p" && n > 0u32 {
+        return pids[0u64]
+    }
+    let i: u64 = 0u64
+    while i < n.to_u64() && i < 128u64 {
+        let nm: str = marrow.WorldRead.player_name(pids[i])
+        if nm == token { return pids[i] }
+        i += 1u64
+    }
+    0u32
+}
+
+/// Server command hook: `/spartanweaponry` (alias `/sw`) `applyOil`, `applyPotionOil`, `clearOil` (requires `perm_level >= 2`).
+pub fn on_command_exec() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
+    let ce: marrow.CommandEvent = marrow.current_command_event()
+    let raw: str = ce.text.trim()
+    let line: str = if raw.starts_with("/") { raw[1u64..raw.len()].clone() } else { raw.clone() }
+    let parts_raw: Vec<str> = line.split(" ")
+    let parts: Vec<str> = Vec.new<str>()
+    let pi: u64 = 0u64
+    while pi < parts_raw.len() {
+        let t: str = parts_raw[pi].trim()
+        if !t.is_empty() { parts.push(move t) }
+        pi += 1u64
+    }
+    if parts.len() == 0u64 || (parts[0u64] != "spartanweaponry" && parts[0u64] != "sw") {
+        return
+    }
+    let .Some(lease) = claim_state() else { return }
+    let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+    marrow.Core.cancel_event()
+
+    if ce.perm_level < 2u8 {
+        send_msg(mut sl[0u64], ce.sender_id, false, "§cYou do not have permission to run this command.")
+        release_state(move lease)
+        return
+    }
+    if parts.len() < 3u64 {
+        send_msg(mut sl[0u64], ce.sender_id, false, "§cUsage: /spartanweaponry <applyOil|applyPotionOil|clearOil> <player> [id]")
+        release_state(move lease)
+        return
+    }
+    let sub: str = parts[1u64].clone()
+    let target: u32 = resolve_target_player(parts[2u64], ce.sender_id)
+    if target == 0u32 {
+        send_msg(mut sl[0u64], ce.sender_id, false, "§cPlayer '${parts[2u64]}' not found.")
+        release_state(move lease)
+        return
+    }
+    let mslot: u16 = hand_slot(target, 0u8)
+    let held: marrow.StackHandle = marrow.WorldRead.player_slot_get(target, mslot)
+    if marrow.stack_handle_is_empty(held) {
+        send_msg(mut sl[0u64], ce.sender_id, false, "§cCannot apply oil: target player is not holding an item.")
+        release_state(move lease)
+        return
+    }
+    if !is_oilable_item(sl[0u64].cat, held.key.bits) {
+        send_msg(mut sl[0u64], ce.sender_id, false, "§cHeld item is not in spartanweaponry:oilable_weapons.")
+        release_state(move lease)
+        return
+    }
+
+    if sub == "clearOil" && parts.len() == 3u64 {
+        let patch: str = build_weapon_oil_patch_snbt(oil_state_none())
+        let nm: u32 = marrow.WorldWrite.component_intern_snbt(stack_meta(held), marrow.SNBT_ITEM_COMPONENTS, patch)
+        if nm != META_INVALID {
+            let _ = marrow.WorldWrite.set_player_slot(target, mslot, make_handle(held.key.bits, 1u32, nm))
+            send_msg(mut sl[0u64], ce.sender_id, false, "Cleared oil effect from held weapon.")
+        }
+    } else if sub == "applyOil" && parts.len() == 4u64 {
+        let .Some(oid) = oil_id_from_str(parts[3u64]) else {
+            send_msg(mut sl[0u64], ce.sender_id, false, "§cUnknown oil effect '${parts[3u64]}'.")
+            release_state(move lease)
+            return
+        }
+        if oid == OIL_NONE || oid == OIL_POTION {
+            send_msg(mut sl[0u64], ce.sender_id, false, "§cInvalid oil effect '${parts[3u64]}'.")
+            release_state(move lease)
+            return
+        }
+        let sp: OilSpec = oil_spec(oid)
+        let max_u: i32 = if sp.sustained { sl[0u64].cfg.oil_uses_long } else { sl[0u64].cfg.oil_uses_normal }
+        let patch: str = build_weapon_oil_patch_snbt(OilState { oil_id: oid, potion_idx: 255u8, uses: max_u, max_uses: max_u })
+        let nm: u32 = marrow.WorldWrite.component_intern_snbt(stack_meta(held), marrow.SNBT_ITEM_COMPONENTS, patch)
+        if nm != META_INVALID {
+            let _ = marrow.WorldWrite.set_player_slot(target, mslot, make_handle(held.key.bits, 1u32, nm))
+            let pos: marrow.Vec3d = marrow.WorldRead.player_pos(target)
+            marrow.WorldWrite.play_sound(sl[0u64].cat.h_snd_oil_applied, 0u64, marrow.WorldRead.player_dim(target), pos, 1.0f32, 1.0f32, 0u16)
+            send_msg(mut sl[0u64], ce.sender_id, false, "Applied ${sp.fallback_name} ($max_u uses) to held weapon.")
+        }
+    } else if sub == "applyPotionOil" && parts.len() == 4u64 {
+        let .Some(pidx) = potion_oil_from_str(parts[3u64]) else {
+            send_msg(mut sl[0u64], ce.sender_id, false, "§cUnknown or non-harmful potion '${parts[3u64]}'.")
+            release_state(move lease)
+            return
+        }
+        let ps: PotionOilSpec = potion_oil_spec(pidx)
+        let max_u: i32 = sl[0u64].cfg.oil_uses_normal
+        let patch: str = build_weapon_oil_patch_snbt(OilState { oil_id: OIL_POTION, potion_idx: pidx, uses: max_u, max_uses: max_u })
+        let nm: u32 = marrow.WorldWrite.component_intern_snbt(stack_meta(held), marrow.SNBT_ITEM_COMPONENTS, patch)
+        if nm != META_INVALID {
+            let _ = marrow.WorldWrite.set_player_slot(target, mslot, make_handle(held.key.bits, 1u32, nm))
+            let pos: marrow.Vec3d = marrow.WorldRead.player_pos(target)
+            marrow.WorldWrite.play_sound(sl[0u64].cat.h_snd_oil_applied, 0u64, marrow.WorldRead.player_dim(target), pos, 1.0f32, 1.0f32, 0u16)
+            send_msg(mut sl[0u64], ce.sender_id, false, "Applied Oil of ${ps.label} ($max_u uses) to held weapon.")
+        }
+    } else {
+        send_msg(mut sl[0u64], ce.sender_id, false, "§cUsage: /spartanweaponry <applyOil|applyPotionOil|clearOil> <player> [id]")
+    }
+    release_state(move lease)
+}
+
+/// Server-authoritative C2S packet handler (rate-limited, session-validated, fail-closed).
+pub fn on_net_c2s() needs { marrow.Core, marrow.Net, marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
+    let .Some(lease) = claim_state() else { return }
+    let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+    let ch: u64 = sl[0u64].cat.h_net_channel
+    let buf: [u8; 128] = [0u8; 128]
+    let handled: u64 = 0u64
+    while handled < NET_RECV_CAP {
+        let .Some((sender_id, len)) = marrow.Net.recv(ch, mut buf) else { break }
+        handled += 1u64
+        if sender_id == 0u32 || len.to_u64() > MAX_C2S_BYTES { continue }
+        if !check_rate_limit(mut sl[0u64], sender_id) { continue }
+        if !player_is_alive(sender_id) { continue }
+        let .Some(pkt) = decode_c2s(buf[0u64..len.to_u64()]) else { continue }
+
+        match pkt {
+            .OpenQuiver => {
+                let mh: marrow.StackHandle = marrow.WorldRead.player_slot_get(sender_id, hand_slot(sender_id, 0u8))
+                let want: u8 = if marrow.stack_handle_is_empty(mh) { 0u8 } else { catalog_ranged_ammo_kind(sl[0u64].cat, mh.key.bits) }
+                let found: Option<(QuiverLoc, u64, u32, u8, u8, bool)> = if want != 0u8 {
+                    let f1 = find_player_quiver(sl[0u64].cat, sender_id, want)
+                    if f1.is_some() { f1 } else { find_player_quiver(sl[0u64].cat, sender_id, 0u8) }
+                } else {
+                    find_player_quiver(sl[0u64].cat, sender_id, 0u8)
+                }
+                if found is .Some((loc, qh, qmid, qidx, _cap, _ib)) {
+                    open_quiver_session(mut sl[0u64], sender_id, loc, qh, qmid, qidx)
+                } else {
+                    send_msg(mut sl[0u64], sender_id, true, "§c§lNo Quiver found!")
+                }
+            },
+            .CloseQuiver { session_id } => {
+                if find_session_idx(sl[0u64], sender_id) is .Some(sidx) {
+                    if sl[0u64].sessions[sidx].session_id == session_id {
+                        close_quiver_session(mut sl[0u64], sender_id, true)
+                    }
+                }
+            },
+            .QuiverClick { session_id, area, slot, kind } => {
+                if find_session_idx(sl[0u64], sender_id) is .Some(sidx) {
+                    if sl[0u64].sessions[sidx].session_id != session_id { continue }
+                    let is_bolt: bool = sl[0u64].sessions[sidx].menu.is_bolt
+                    let car_h: u64 = sl[0u64].sessions[sidx].menu.carried.item_hash
+                    let sl_h: u64 = if area == QAREA_QUIVER && slot.to_u64() < QUIVER_MAX_SLOTS {
+                        sl[0u64].sessions[sidx].menu.quiver[slot.to_u64()].item_hash
+                    } else if area == QAREA_PLAYER && slot.to_u64() < QPLAYER_COUNT {
+                        sl[0u64].sessions[sidx].menu.player[slot.to_u64()].item_hash
+                    } else { 0u64 }
+                    let sw_h: u64 = match kind {
+                        .HotbarSwap { bar } => if bar <= 8u8 { sl[0u64].sessions[sidx].menu.player[bar.to_u64()].item_hash } else { 0u64 },
+                        .OffhandSwap => sl[0u64].sessions[sidx].menu.player[QPLAYER_OFFHAND].item_hash,
+                        _ => 0u64,
+                    }
+                    let c_ok: bool = is_ammo_for_quiver(sl[0u64].cat, car_h, is_bolt)
+                    let s_ok: bool = is_ammo_for_quiver(sl[0u64].cat, sl_h, is_bolt)
+                    let w_ok: bool = is_ammo_for_quiver(sl[0u64].cat, sw_h, is_bolt)
+                    let prev_p: [QStack; 37] = sl[0u64].sessions[sidx].menu.player
+                    let prev_q: [QStack; 12] = sl[0u64].sessions[sidx].menu.quiver
+                    let prev_c: QStack = sl[0u64].sessions[sidx].menu.carried
+                    let menu_tmp: QuiverMenuState = clone_menu(sl[0u64].sessions[sidx].menu)
+                    let out: QClickOutcome = apply_quiver_click(mut menu_tmp, sl[0u64].cat, area, slot, kind, c_ok, s_ok, w_ok)
+                    sl[0u64].sessions[sidx].menu = move menu_tmp
+                    if out.changed {
+                        if flush_session_to_world(mut sl[0u64], sidx, prev_p) {
+                            if !qstack_is_empty(out.dropped) {
+                                drop_qstack_at_player(sender_id, out.dropped)
+                            }
+                            send_quiver_sync(sl[0u64], sidx, false)
+                        } else {
+                            // Roll back on backing-quiver mismatch and close cleanly.
+                            sl[0u64].sessions[sidx].menu.player = prev_p
+                            sl[0u64].sessions[sidx].menu.quiver = prev_q
+                            sl[0u64].sessions[sidx].menu.carried = prev_c
+                            close_quiver_session(mut sl[0u64], sender_id, true)
+                        }
+                    }
+                }
+            },
+            .QuiverSetCollect { session_id, enabled } => {
+                if find_session_idx(sl[0u64], sender_id) is .Some(sidx) {
+                    if sl[0u64].sessions[sidx].session_id != session_id { continue }
+                    let prev_p: [QStack; 37] = sl[0u64].sessions[sidx].menu.player
+                    sl[0u64].sessions[sidx].menu.meta.ammo_collect = enabled
+                    if flush_session_to_world(mut sl[0u64], sidx, prev_p) {
+                        send_quiver_sync(sl[0u64], sidx, false)
+                    } else {
+                        close_quiver_session(mut sl[0u64], sender_id, true)
+                    }
+                }
+            },
+            .QuiverSetPriority { session_id, slot } => {
+                if find_session_idx(sl[0u64], sender_id) is .Some(sidx) {
+                    if sl[0u64].sessions[sidx].session_id != session_id { continue }
+                    let cap: u8 = sl[0u64].sessions[sidx].menu.capacity
+                    if slot >= cap { continue }
+                    let prev_p: [QStack; 37] = sl[0u64].sessions[sidx].menu.player
+                    sl[0u64].sessions[sidx].menu.meta.priority_slot = slot
+                    // If holding a matching ranged weapon and the new priority slot is non-empty, swap with opposite hand.
+                    let si: u64 = slot.to_u64()
+                    let ps: QStack = sl[0u64].sessions[sidx].menu.quiver[si]
+                    if !qstack_is_empty(ps) {
+                        let is_bolt: bool = sl[0u64].sessions[sidx].menu.is_bolt
+                        let want_k: u8 = if is_bolt { 2u8 } else { 1u8 }
+                        let sel_i: u64 = hand_slot(sender_id, 0u8).to_u64()
+                        let mh: u64 = sl[0u64].sessions[sidx].menu.player[sel_i].item_hash
+                        let oh: QStack = sl[0u64].sessions[sidx].menu.player[QPLAYER_OFFHAND]
+                        if catalog_ranged_ammo_kind(sl[0u64].cat, mh) == want_k
+                            && sl[0u64].sessions[sidx].menu.locked_player_idx.to_u64() != QPLAYER_OFFHAND
+                            && (qstack_is_empty(oh) || is_ammo_for_quiver(sl[0u64].cat, oh.item_hash, is_bolt))
+                        {
+                            sl[0u64].sessions[sidx].menu.player[QPLAYER_OFFHAND] = ps
+                            sl[0u64].sessions[sidx].menu.quiver[si] = oh
+                        }
+                    }
+                    if flush_session_to_world(mut sl[0u64], sidx, prev_p) {
+                        send_quiver_sync(sl[0u64], sidx, false)
+                    } else {
+                        close_quiver_session(mut sl[0u64], sender_id, true)
+                    }
+                }
+            },
+            .QuiverDropCarried { session_id, full_stack } => {
+                if find_session_idx(sl[0u64], sender_id) is .Some(sidx) {
+                    if sl[0u64].sessions[sidx].session_id != session_id { continue }
+                    let out: QClickOutcome = quiver_drop_carried(mut sl[0u64].sessions[sidx].menu, full_stack)
+                    if out.changed {
+                        drop_qstack_at_player(sender_id, out.dropped)
+                        send_quiver_sync(sl[0u64], sidx, false)
+                    }
+                }
+            },
+        }
+    }
+    release_state(move lease)
+}
+
+/// Client S2C packet handler.
+pub fn on_net_s2c() needs { marrow.Core, marrow.Net, marrow.Ui } {
+    let .Some(lease) = claim_state() else { return }
+    let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+    let ch: u64 = sl[0u64].cat.h_net_channel
+    let buf: Vec<u8> = Vec.filled<u8>(MAX_S2C_BYTES, 0u8)
+    let handled: u64 = 0u64
+    while handled < NET_RECV_CAP {
+        let .Some((_from, len)) = marrow.Net.recv(ch, mut buf.view_of_mut()) else { break }
+        handled += 1u64
+        if len.to_u64() > MAX_S2C_BYTES { continue }
+        let .Some(pkt) = decode_s2c(buf.view_of()[0u64..len.to_u64()]) else { continue }
+        match pkt {
+            .QuiverSync { session_id, open_now, state } => {
+                if open_now || (sl[0u64].ui.quiver_open && sl[0u64].ui.quiver_session_id == session_id) {
+                    sl[0u64].ui.quiver_session_id = session_id
+                    sl[0u64].ui.quiver = move state
+                    if open_now {
+                        sl[0u64].ui.quiver_open = true
+                        sl[0u64].ui.quiver_host_seen = false
+                        sl[0u64].ui.prev_buttons = 0u32
+                        let _ = marrow.Ui.open_local_screen(SCREEN_ID_QUIVER)
+                    }
+                }
+            },
+            .QuiverClose { session_id } => {
+                if sl[0u64].ui.quiver_open && (session_id == 0u32 || sl[0u64].ui.quiver_session_id == session_id) {
+                    sl[0u64].ui.quiver_open = false
+                    sl[0u64].ui.quiver_host_seen = false
+                    sl[0u64].ui.quiver.carried = qstack_empty()
+                    let _ = marrow.Ui.close_local_screen()
+                }
+            },
+            .ConfigSync { cfg } => {
+                sl[0u64].cfg = config_sanitize(cfg)
+            },
+            .UseState { item_hash, ticks_used, full_ticks, offhand } => {
+                sl[0u64].ui.use_item_hash = item_hash
+                sl[0u64].ui.use_ticks = ticks_used
+                sl[0u64].ui.use_full_ticks = full_ticks
+                sl[0u64].ui.use_offhand = offhand
+            },
+        }
+    }
+    release_state(move lease)
+}

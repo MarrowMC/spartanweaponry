@@ -1,0 +1,7 @@
+{
+  "parent": "spartanweaponry:item/base/battle_hammer",
+  "textures": {
+    "layer0": "spartanweaponry:item/copper_battle_hammer",
+    "layer1": "spartanweaponry:item/coating/battle_hammer"
+  }
+}

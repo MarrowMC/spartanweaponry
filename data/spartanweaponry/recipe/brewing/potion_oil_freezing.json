@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:brewing",
+  "input": {
+    "item": "minecraft:potion",
+    "potion_contents": {
+      "potions": "minecraft:freezing"
+    }
+  },
+  "reagent": {
+    "item": "spartanweaponry:grease_ball"
+  },
+  "output": {
+    "id": "spartanweaponry:weapon_oil",
+    "components": {
+      "minecraft:custom_data": {
+        "sw_oil": "potion",
+        "sw_potion": "minecraft:freezing"
+      },
+      "minecraft:custom_model_data": {
+        "colors": [
+          -6361362
+        ]
+      },
+      "minecraft:enchantment_glint_override": true
+    }
+  }
+}

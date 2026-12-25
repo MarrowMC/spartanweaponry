@@ -1,0 +1,221 @@
+{
+  "parent": "spartanweaponry:scythe",
+  "display": {
+    "announce_to_chat": true,
+    "description": {
+      "translate": "advancement.spartanweaponry.collect_heads.desc"
+    },
+    "frame": "challenge",
+    "hidden": false,
+    "icon": {
+      "id": "spartanweaponry:zombified_piglin_head"
+    },
+    "show_toast": true,
+    "title": {
+      "translate": "advancement.spartanweaponry.collect_heads.title"
+    }
+  },
+  "criteria": {
+    "blaze_head": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "spartanweaponry:blaze_head"
+          }
+        ]
+      }
+    },
+    "cave_spider_head": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "spartanweaponry:cave_spider_head"
+          }
+        ]
+      }
+    },
+    "creeper_head": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "minecraft:creeper_head"
+          }
+        ]
+      }
+    },
+    "drowned_head": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "spartanweaponry:drowned_head"
+          }
+        ]
+      }
+    },
+    "enderman_head": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "spartanweaponry:enderman_head"
+          }
+        ]
+      }
+    },
+    "husk_head": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "spartanweaponry:husk_head"
+          }
+        ]
+      }
+    },
+    "illager_head": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "spartanweaponry:illager_head"
+          }
+        ]
+      }
+    },
+    "piglin_head": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "minecraft:piglin_head"
+          }
+        ]
+      }
+    },
+    "skeleton_skull": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "minecraft:skeleton_skull"
+          }
+        ]
+      }
+    },
+    "spider_head": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "spartanweaponry:spider_head"
+          }
+        ]
+      }
+    },
+    "stray_skull": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "spartanweaponry:stray_skull"
+          }
+        ]
+      }
+    },
+    "witch_head": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "spartanweaponry:witch_head"
+          }
+        ]
+      }
+    },
+    "wither_skeleton_skull": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "minecraft:wither_skeleton_skull"
+          }
+        ]
+      }
+    },
+    "zombie_head": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "minecraft:zombie_head"
+          }
+        ]
+      }
+    },
+    "zombified_piglin_head": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "spartanweaponry:zombified_piglin_head"
+          }
+        ]
+      }
+    }
+  },
+  "requirements": [
+    [
+      "creeper_head"
+    ],
+    [
+      "skeleton_skull"
+    ],
+    [
+      "wither_skeleton_skull"
+    ],
+    [
+      "zombie_head"
+    ],
+    [
+      "blaze_head"
+    ],
+    [
+      "enderman_head"
+    ],
+    [
+      "spider_head"
+    ],
+    [
+      "cave_spider_head"
+    ],
+    [
+      "piglin_head"
+    ],
+    [
+      "zombified_piglin_head"
+    ],
+    [
+      "husk_head"
+    ],
+    [
+      "stray_skull"
+    ],
+    [
+      "drowned_head"
+    ],
+    [
+      "illager_head"
+    ],
+    [
+      "witch_head"
+    ]
+  ],
+  "rewards": {
+    "experience": 200
+  },
+  "sends_telemetry_event": false
+}

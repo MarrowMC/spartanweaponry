@@ -1,0 +1,7 @@
+{
+  "parent": "spartanweaponry:item/base/warhammer_throwing",
+  "textures": {
+    "layer0": "spartanweaponry:item/steel_warhammer",
+    "layer1": "spartanweaponry:item/coating/warhammer"
+  }
+}

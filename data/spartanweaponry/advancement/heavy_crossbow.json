@@ -1,0 +1,36 @@
+{
+  "parent": "spartanweaponry:longbow",
+  "display": {
+    "announce_to_chat": true,
+    "description": {
+      "translate": "advancement.spartanweaponry.craft_heavy_crossbow.desc"
+    },
+    "frame": "task",
+    "hidden": false,
+    "icon": {
+      "id": "spartanweaponry:wooden_heavy_crossbow"
+    },
+    "show_toast": true,
+    "title": {
+      "translate": "advancement.spartanweaponry.craft_heavy_crossbow.title"
+    }
+  },
+  "criteria": {
+    "has_heavy_crossbow": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "#spartanweaponry:heavy_crossbows"
+          }
+        ]
+      }
+    }
+  },
+  "requirements": [
+    [
+      "has_heavy_crossbow"
+    ]
+  ],
+  "sends_telemetry_event": false
+}

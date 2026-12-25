@@ -1,0 +1,445 @@
+namespace spartanweaponry
+
+// Validated client and common configuration matching upstream `Config` and
+// `ClientConfig` defaults and bounds, with fail-closed binary persistence and
+// `Core.cfg_get_str` overrides. Session-only UI state is never stored here.
+
+/// HUD anchor alignment: top-left (`0`).
+pub const ALIGN_TOP_LEFT: u8 = 0u8
+/// HUD anchor alignment: top-center (`1`).
+pub const ALIGN_TOP_CENTER: u8 = 1u8
+/// HUD anchor alignment: top-right (`2`).
+pub const ALIGN_TOP_RIGHT: u8 = 2u8
+/// HUD anchor alignment: center-left (`3`).
+pub const ALIGN_CENTER_LEFT: u8 = 3u8
+/// HUD anchor alignment: center (`4`).
+pub const ALIGN_CENTER: u8 = 4u8
+/// HUD anchor alignment: center-right (`5`).
+pub const ALIGN_CENTER_RIGHT: u8 = 5u8
+/// HUD anchor alignment: bottom-left (`6`).
+pub const ALIGN_BOTTOM_LEFT: u8 = 6u8
+/// HUD anchor alignment: bottom-center (`7`).
+pub const ALIGN_BOTTOM_CENTER: u8 = 7u8
+/// HUD anchor alignment: bottom-right (`8`).
+pub const ALIGN_BOTTOM_RIGHT: u8 = 8u8
+/// Number of HUD alignment modes (`9`).
+pub const ALIGN_COUNT: u8 = 9u8
+
+/// Magic header for binary config blobs (`"SWC1"`).
+pub const CFG_MAGIC: u32 = 0x3143_5753u32
+/// Binary config blob version (`1`).
+pub const CFG_VERSION: u16 = 1u16
+/// Exact binary config blob byte length (`108` bytes).
+pub const CFG_WIRE_BYTES: u64 = 108u64
+
+/// Complete validated Spartan Weaponry configuration.
+@derive(Copy, Eq)
+pub struct SwConfig {
+    /// Hide the "Cannot be crafted; Missing item in tag" tooltip on modded-metal weapons.
+    pub force_disable_uncraftable_tooltips: bool
+    /// Disable custom heavy crossbow crosshair overlay.
+    pub disable_new_crosshairs_crossbow: bool
+    /// Disable custom throwing weapon crosshair overlay.
+    pub disable_new_crosshairs_throwing: bool
+    /// Show the Quiver Ammo HUD widget.
+    pub show_quiver_hud: bool
+    /// Show the Oil Uses HUD widget.
+    pub show_oil_hud: bool
+    /// Quiver HUD alignment (`ALIGN_*`).
+    pub quiver_hud_align: u8
+    /// Quiver HUD X offset (`-400..=400`).
+    pub quiver_hud_offset_x: i32
+    /// Quiver HUD Y offset (`-400..=400`).
+    pub quiver_hud_offset_y: i32
+    /// Oil Uses HUD alignment (`ALIGN_*`).
+    pub oil_hud_align: u8
+    /// Oil Uses HUD X offset (`-400..=400`).
+    pub oil_hud_offset_x: i32
+    /// Oil Uses HUD Y offset (`-400..=400`).
+    pub oil_hud_offset_y: i32
+    /// Disable terrain damage from dynamite and explosive arrows.
+    pub disable_terrain_damage: bool
+    /// Dynamite fuse duration in ticks (`20..=600`).
+    pub fuse_ticks_dynamite: i32
+    /// Dynamite explosion strength (`0.1..=10.0`).
+    pub explosion_strength_dynamite: f32
+    /// Inject iron weapons into `village_weaponsmith` chests.
+    pub loot_village_weaponsmith: bool
+    /// Inject bows/crossbows/bolts into `village_fletcher` chests.
+    pub loot_village_fletcher: bool
+    /// Inject diamond weapons into `end_city_treasure` chests.
+    pub loot_end_city: bool
+    /// Disable Decapitate head/skull drops.
+    pub disable_new_head_drops: bool
+    /// Disable oil application/brewing recipes.
+    pub disable_oil_recipes: bool
+    /// Check `minecraft:armor` value for chest/head/unarmoured bonuses.
+    pub check_armor_value: bool
+    /// Maximum armor value allowed when `check_armor_value` is true (`0.0..=50.0`).
+    pub max_armor_value: f32
+    /// Chest damage bonus multiplier (`1.0..=50.0`).
+    pub chest_mult: f32
+    /// Head damage bonus multiplier (`1.0..=50.0`).
+    pub head_mult: f32
+    /// Riding damage bonus multiplier (`1.0..=50.0`).
+    pub riding_mult: f32
+    /// Unarmoured damage bonus multiplier (`1.0..=50.0`).
+    pub unarmoured_mult: f32
+    /// Undead damage bonus multiplier (`1.0..=50.0`).
+    pub undead_mult: f32
+    /// Backstab damage bonus multiplier (`1.0..=50.0`).
+    pub backstab_mult: f32
+    /// Thrown I damage bonus multiplier (`1.0..=50.0`).
+    pub throw_mult: f32
+    /// Thrown II (javelin) damage bonus multiplier (`1.0..=50.0`).
+    pub throw_javelin_mult: f32
+    /// Damage absorption fraction (`0.0..=1.0`).
+    pub damage_absorb_factor: f32
+    /// Reach I total value (`5.0..=15.0`, delta is `val - 5.0`).
+    pub reach1_value: f32
+    /// Reach II total value (`5.0..=15.0`, delta is `val - 5.0`).
+    pub reach2_value: f32
+    /// Sweep II fraction (`0.0..=1.0`).
+    pub sweep2_pct: f32
+    /// Sweep III fraction (`0.0..=1.0`).
+    pub sweep3_pct: f32
+    /// Armor piercing percentage (`0.0..=100.0`).
+    pub armor_pierce_pct: f32
+    /// Quick Strike hurt resistance ticks (`10..=20`).
+    pub quick_strike_ticks: i32
+    /// Decapitate skull drop percentage (`0.0..=100.0`).
+    pub decapitate_pct: f32
+    /// Standard oil max uses (`1..=1000`).
+    pub oil_uses_normal: i32
+    /// Sustained oil max uses (`1..=1000`).
+    pub oil_uses_long: i32
+    /// Standard oil damage bonus fraction (`0.0001..=1.0`).
+    pub oil_dmg_normal: f32
+    /// Potent oil damage bonus fraction (`0.0001..=1.0`).
+    pub oil_dmg_strong: f32
+    /// Potion oil duration multiplier (`0.0001..=1.0`).
+    pub potion_oil_dur_mod: f32
+}
+
+/// Returns default `SwConfig` matching upstream `Defaults.java` (with clean non-overlapping HUD offsets).
+@budget(max_heap_allocs: 0)
+pub fn config_default() -> SwConfig {
+    SwConfig {
+        force_disable_uncraftable_tooltips: false
+        disable_new_crosshairs_crossbow: false
+        disable_new_crosshairs_throwing: false
+        show_quiver_hud: true
+        show_oil_hud: true
+        quiver_hud_align: ALIGN_BOTTOM_CENTER
+        quiver_hud_offset_x: -146i32
+        quiver_hud_offset_y: -2i32
+        oil_hud_align: ALIGN_BOTTOM_CENTER
+        oil_hud_offset_x: 126i32
+        oil_hud_offset_y: -2i32
+        disable_terrain_damage: false
+        fuse_ticks_dynamite: 60i32
+        explosion_strength_dynamite: 2.0f32
+        loot_village_weaponsmith: true
+        loot_village_fletcher: true
+        loot_end_city: true
+        disable_new_head_drops: false
+        disable_oil_recipes: false
+        check_armor_value: false
+        max_armor_value: 0.0f32
+        chest_mult: 2.0f32
+        head_mult: 1.5f32
+        riding_mult: 2.0f32
+        unarmoured_mult: 3.0f32
+        undead_mult: 1.5f32
+        backstab_mult: 3.0f32
+        throw_mult: 2.0f32
+        throw_javelin_mult: 3.0f32
+        damage_absorb_factor: 0.25f32
+        reach1_value: 6.0f32
+        reach2_value: 7.0f32
+        sweep2_pct: 0.5f32
+        sweep3_pct: 1.0f32
+        armor_pierce_pct: 50.0f32
+        quick_strike_ticks: 14i32
+        decapitate_pct: 25.0f32
+        oil_uses_normal: 20i32
+        oil_uses_long: 30i32
+        oil_dmg_normal: 0.2f32
+        oil_dmg_strong: 0.4f32
+        potion_oil_dur_mod: 0.25f32
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn clamp_i32(v: i32, lo: i32, hi: i32) -> i32 {
+    if v < lo { lo } else if v > hi { hi } else { v }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn clamp_f32(v: f32, lo: f32, hi: f32, def: f32) -> f32 {
+    if !std.f32.is_finite(v) { def }
+    else if v < lo { lo }
+    else if v > hi { hi }
+    else { v }
+}
+
+/// Clamps every field of `c` into its valid finite range.
+@budget(max_heap_allocs: 0)
+pub fn config_sanitize(c: SwConfig) -> SwConfig {
+    let o: SwConfig = c
+    if o.quiver_hud_align >= ALIGN_COUNT { o.quiver_hud_align = ALIGN_BOTTOM_CENTER }
+    if o.oil_hud_align >= ALIGN_COUNT { o.oil_hud_align = ALIGN_BOTTOM_CENTER }
+    o.quiver_hud_offset_x = clamp_i32(o.quiver_hud_offset_x, -400i32, 400i32)
+    o.quiver_hud_offset_y = clamp_i32(o.quiver_hud_offset_y, -400i32, 400i32)
+    o.oil_hud_offset_x = clamp_i32(o.oil_hud_offset_x, -400i32, 400i32)
+    o.oil_hud_offset_y = clamp_i32(o.oil_hud_offset_y, -400i32, 400i32)
+    o.fuse_ticks_dynamite = clamp_i32(o.fuse_ticks_dynamite, 20i32, 600i32)
+    o.explosion_strength_dynamite = clamp_f32(o.explosion_strength_dynamite, 0.1f32, 10.0f32, 2.0f32)
+    o.max_armor_value = clamp_f32(o.max_armor_value, 0.0f32, 50.0f32, 0.0f32)
+    o.chest_mult = clamp_f32(o.chest_mult, 1.0f32, 50.0f32, 2.0f32)
+    o.head_mult = clamp_f32(o.head_mult, 1.0f32, 50.0f32, 1.5f32)
+    o.riding_mult = clamp_f32(o.riding_mult, 1.0f32, 50.0f32, 2.0f32)
+    o.unarmoured_mult = clamp_f32(o.unarmoured_mult, 1.0f32, 50.0f32, 3.0f32)
+    o.undead_mult = clamp_f32(o.undead_mult, 1.0f32, 50.0f32, 1.5f32)
+    o.backstab_mult = clamp_f32(o.backstab_mult, 1.0f32, 50.0f32, 3.0f32)
+    o.throw_mult = clamp_f32(o.throw_mult, 1.0f32, 50.0f32, 2.0f32)
+    o.throw_javelin_mult = clamp_f32(o.throw_javelin_mult, 1.0f32, 50.0f32, 3.0f32)
+    o.damage_absorb_factor = clamp_f32(o.damage_absorb_factor, 0.0f32, 1.0f32, 0.25f32)
+    o.reach1_value = clamp_f32(o.reach1_value, 5.0f32, 15.0f32, 6.0f32)
+    o.reach2_value = clamp_f32(o.reach2_value, 5.0f32, 15.0f32, 7.0f32)
+    o.sweep2_pct = clamp_f32(o.sweep2_pct, 0.0f32, 1.0f32, 0.5f32)
+    o.sweep3_pct = clamp_f32(o.sweep3_pct, 0.0f32, 1.0f32, 1.0f32)
+    o.armor_pierce_pct = clamp_f32(o.armor_pierce_pct, 0.0f32, 100.0f32, 50.0f32)
+    o.quick_strike_ticks = clamp_i32(o.quick_strike_ticks, 10i32, 20i32)
+    o.decapitate_pct = clamp_f32(o.decapitate_pct, 0.0f32, 100.0f32, 25.0f32)
+    o.oil_uses_normal = clamp_i32(o.oil_uses_normal, 1i32, 1000i32)
+    o.oil_uses_long = clamp_i32(o.oil_uses_long, 1i32, 1000i32)
+    o.oil_dmg_normal = clamp_f32(o.oil_dmg_normal, 0.0001f32, 1.0f32, 0.2f32)
+    o.oil_dmg_strong = clamp_f32(o.oil_dmg_strong, 0.0001f32, 1.0f32, 0.4f32)
+    o.potion_oil_dur_mod = clamp_f32(o.potion_oil_dur_mod, 0.0001f32, 1.0f32, 0.25f32)
+    o
+}
+
+@budget(max_heap_allocs: 0)
+priv fn put_i16_le(mut out: [u8], off: u64, v: i32) {
+    let cl: i32 = clamp_i32(v, -32768i32, 32767i32)
+    let bits: u16 = if cl < 0i32 { (cl + 65536i32).to_u16() } else { cl.to_u16() }
+    wire.put_u16_le(mut out, off, bits)
+}
+
+@budget(max_heap_allocs: 0)
+priv fn get_i16_le(raw: [u8], off: u64) -> i32 {
+    let bits: i32 = wire.get_u16_le(raw, off).to_i32()
+    if bits >= 32768i32 { bits - 65536i32 } else { bits }
+}
+
+/// Encodes `cfg` into a fixed 108-byte little-endian binary blob (`SWC1`).
+@budget(max_heap_allocs: 0)
+pub fn config_encode(cfg: SwConfig) -> [u8; 108] {
+    let c: SwConfig = config_sanitize(cfg)
+    let out: [u8; 108] = [0u8; 108]
+    wire.put_u32_le(mut out, 0u64, CFG_MAGIC)
+    wire.put_u16_le(mut out, 4u64, CFG_VERSION)
+    let fl: u16 = 0u16
+    if c.force_disable_uncraftable_tooltips { fl = fl | (1u16 << 0u16) }
+    if c.disable_new_crosshairs_crossbow { fl = fl | (1u16 << 1u16) }
+    if c.disable_new_crosshairs_throwing { fl = fl | (1u16 << 2u16) }
+    if c.show_quiver_hud { fl = fl | (1u16 << 3u16) }
+    if c.show_oil_hud { fl = fl | (1u16 << 4u16) }
+    if c.disable_terrain_damage { fl = fl | (1u16 << 5u16) }
+    if c.loot_village_weaponsmith { fl = fl | (1u16 << 6u16) }
+    if c.loot_village_fletcher { fl = fl | (1u16 << 7u16) }
+    if c.loot_end_city { fl = fl | (1u16 << 8u16) }
+    if c.disable_new_head_drops { fl = fl | (1u16 << 9u16) }
+    if c.disable_oil_recipes { fl = fl | (1u16 << 10u16) }
+    if c.check_armor_value { fl = fl | (1u16 << 11u16) }
+    wire.put_u16_le(mut out, 6u64, fl)
+    out[8u64] = c.quiver_hud_align
+    out[9u64] = c.oil_hud_align
+    wire.put_u16_le(mut out, 10u64, 0u16)
+    put_i16_le(mut out, 12u64, c.quiver_hud_offset_x)
+    put_i16_le(mut out, 14u64, c.quiver_hud_offset_y)
+    put_i16_le(mut out, 16u64, c.oil_hud_offset_x)
+    put_i16_le(mut out, 18u64, c.oil_hud_offset_y)
+    put_i16_le(mut out, 20u64, c.fuse_ticks_dynamite)
+    put_i16_le(mut out, 22u64, c.quick_strike_ticks)
+    put_i16_le(mut out, 24u64, c.oil_uses_normal)
+    put_i16_le(mut out, 26u64, c.oil_uses_long)
+    wire.put_f32_le(mut out, 28u64, c.explosion_strength_dynamite)
+    wire.put_f32_le(mut out, 32u64, c.max_armor_value)
+    wire.put_f32_le(mut out, 36u64, c.chest_mult)
+    wire.put_f32_le(mut out, 40u64, c.head_mult)
+    wire.put_f32_le(mut out, 44u64, c.riding_mult)
+    wire.put_f32_le(mut out, 48u64, c.unarmoured_mult)
+    wire.put_f32_le(mut out, 52u64, c.undead_mult)
+    wire.put_f32_le(mut out, 56u64, c.backstab_mult)
+    wire.put_f32_le(mut out, 60u64, c.throw_mult)
+    wire.put_f32_le(mut out, 64u64, c.throw_javelin_mult)
+    wire.put_f32_le(mut out, 68u64, c.damage_absorb_factor)
+    wire.put_f32_le(mut out, 72u64, c.reach1_value)
+    wire.put_f32_le(mut out, 76u64, c.reach2_value)
+    wire.put_f32_le(mut out, 80u64, c.sweep2_pct)
+    wire.put_f32_le(mut out, 84u64, c.sweep3_pct)
+    wire.put_f32_le(mut out, 88u64, c.armor_pierce_pct)
+    wire.put_f32_le(mut out, 92u64, c.decapitate_pct)
+    wire.put_f32_le(mut out, 96u64, c.oil_dmg_normal)
+    wire.put_f32_le(mut out, 100u64, c.oil_dmg_strong)
+    wire.put_f32_le(mut out, 104u64, c.potion_oil_dur_mod)
+    out
+}
+
+/// Decodes a `SWC1` binary config blob, failing closed on wrong length, magic, version, reserved bits, or NaN/Inf.
+@budget(max_heap_allocs: 0)
+pub fn config_decode(raw: [u8]) -> Option<SwConfig> {
+    if raw.len() != CFG_WIRE_BYTES {
+        return .None
+    }
+    if wire.get_u32_le(raw, 0u64) != CFG_MAGIC || wire.get_u16_le(raw, 4u64) != CFG_VERSION {
+        return .None
+    }
+    let fl: u16 = wire.get_u16_le(raw, 6u64)
+    if (fl & 0xF000u16) != 0u16 || wire.get_u16_le(raw, 10u64) != 0u16 {
+        return .None
+    }
+    let qa: u8 = raw[8u64]
+    let oa: u8 = raw[9u64]
+    if qa >= ALIGN_COUNT || oa >= ALIGN_COUNT {
+        return .None
+    }
+    // Reject non-finite floats strictly rather than silently accepting corrupt payloads.
+    let off: u64 = 28u64
+    while off < CFG_WIRE_BYTES {
+        if !std.f32.is_finite(wire.get_f32_le(raw, off)) {
+            return .None
+        }
+        off += 4u64
+    }
+    let c: SwConfig = SwConfig {
+        force_disable_uncraftable_tooltips: (fl & (1u16 << 0u16)) != 0u16
+        disable_new_crosshairs_crossbow: (fl & (1u16 << 1u16)) != 0u16
+        disable_new_crosshairs_throwing: (fl & (1u16 << 2u16)) != 0u16
+        show_quiver_hud: (fl & (1u16 << 3u16)) != 0u16
+        show_oil_hud: (fl & (1u16 << 4u16)) != 0u16
+        quiver_hud_align: qa
+        quiver_hud_offset_x: get_i16_le(raw, 12u64)
+        quiver_hud_offset_y: get_i16_le(raw, 14u64)
+        oil_hud_align: oa
+        oil_hud_offset_x: get_i16_le(raw, 16u64)
+        oil_hud_offset_y: get_i16_le(raw, 18u64)
+        disable_terrain_damage: (fl & (1u16 << 5u16)) != 0u16
+        fuse_ticks_dynamite: get_i16_le(raw, 20u64)
+        explosion_strength_dynamite: wire.get_f32_le(raw, 28u64)
+        loot_village_weaponsmith: (fl & (1u16 << 6u16)) != 0u16
+        loot_village_fletcher: (fl & (1u16 << 7u16)) != 0u16
+        loot_end_city: (fl & (1u16 << 8u16)) != 0u16
+        disable_new_head_drops: (fl & (1u16 << 9u16)) != 0u16
+        disable_oil_recipes: (fl & (1u16 << 10u16)) != 0u16
+        check_armor_value: (fl & (1u16 << 11u16)) != 0u16
+        max_armor_value: wire.get_f32_le(raw, 32u64)
+        chest_mult: wire.get_f32_le(raw, 36u64)
+        head_mult: wire.get_f32_le(raw, 40u64)
+        riding_mult: wire.get_f32_le(raw, 44u64)
+        unarmoured_mult: wire.get_f32_le(raw, 48u64)
+        undead_mult: wire.get_f32_le(raw, 52u64)
+        backstab_mult: wire.get_f32_le(raw, 56u64)
+        throw_mult: wire.get_f32_le(raw, 60u64)
+        throw_javelin_mult: wire.get_f32_le(raw, 64u64)
+        damage_absorb_factor: wire.get_f32_le(raw, 68u64)
+        reach1_value: wire.get_f32_le(raw, 72u64)
+        reach2_value: wire.get_f32_le(raw, 76u64)
+        sweep2_pct: wire.get_f32_le(raw, 80u64)
+        sweep3_pct: wire.get_f32_le(raw, 84u64)
+        armor_pierce_pct: wire.get_f32_le(raw, 88u64)
+        quick_strike_ticks: get_i16_le(raw, 22u64)
+        decapitate_pct: wire.get_f32_le(raw, 92u64)
+        oil_uses_normal: get_i16_le(raw, 24u64)
+        oil_uses_long: get_i16_le(raw, 26u64)
+        oil_dmg_normal: wire.get_f32_le(raw, 96u64)
+        oil_dmg_strong: wire.get_f32_le(raw, 100u64)
+        potion_oil_dur_mod: wire.get_f32_le(raw, 104u64)
+    }
+    .Some(config_sanitize(c))
+}
+
+priv fn cfg_bool(key: str, cur: bool) -> bool needs { marrow.Core } {
+    let s: str = marrow.Core.cfg_get_str(key, "")
+    if s == "true" || s == "1" { true }
+    else if s == "false" || s == "0" { false }
+    else { cur }
+}
+
+priv fn cfg_i32(key: str, cur: i32) -> i32 needs { marrow.Core } {
+    let s: str = marrow.Core.cfg_get_str(key, "")
+    if s.is_empty() { return cur }
+    let v: i64 = std.num.parse_i64(s) ?? cur.to_i64()
+    if v < -100000i64 || v > 100000i64 { cur } else { v.to_i32() }
+}
+
+/// Applies optional `spartanweaponry.*` host config overrides onto `base`.
+pub fn config_apply_overrides(base: SwConfig) -> SwConfig needs { marrow.Core } {
+    let c: SwConfig = base
+    c.force_disable_uncraftable_tooltips = cfg_bool("spartanweaponry.force_disable_uncraftable_tooltips", c.force_disable_uncraftable_tooltips)
+    c.show_quiver_hud = cfg_bool("spartanweaponry.show_quiver_hud", c.show_quiver_hud)
+    c.show_oil_hud = cfg_bool("spartanweaponry.show_oil_hud", c.show_oil_hud)
+    c.disable_terrain_damage = cfg_bool("spartanweaponry.disable_terrain_damage", c.disable_terrain_damage)
+    c.loot_village_weaponsmith = cfg_bool("spartanweaponry.add_iron_weapons_to_village_blacksmith", c.loot_village_weaponsmith)
+    c.loot_village_fletcher = cfg_bool("spartanweaponry.add_bow_and_crossbow_loot_to_village_fletcher", c.loot_village_fletcher)
+    c.loot_end_city = cfg_bool("spartanweaponry.add_diamond_weapons_to_end_city", c.loot_end_city)
+    c.disable_new_head_drops = cfg_bool("spartanweaponry.disable_new_head_drops", c.disable_new_head_drops)
+    c.disable_oil_recipes = cfg_bool("spartanweaponry.disable_oil_recipes", c.disable_oil_recipes)
+    c.check_armor_value = cfg_bool("spartanweaponry.check_armor_value", c.check_armor_value)
+    c.quiver_hud_offset_x = cfg_i32("spartanweaponry.quiver_hud_offset_x", c.quiver_hud_offset_x)
+    c.quiver_hud_offset_y = cfg_i32("spartanweaponry.quiver_hud_offset_y", c.quiver_hud_offset_y)
+    c.oil_hud_offset_x = cfg_i32("spartanweaponry.oil_uses_hud_offset_x", c.oil_hud_offset_x)
+    c.oil_hud_offset_y = cfg_i32("spartanweaponry.oil_uses_hud_offset_y", c.oil_hud_offset_y)
+    c.oil_uses_normal = cfg_i32("spartanweaponry.oil_uses_normal", c.oil_uses_normal)
+    c.oil_uses_long = cfg_i32("spartanweaponry.oil_uses_long", c.oil_uses_long)
+    let dp: i32 = cfg_i32("spartanweaponry.skull_drop_percentage", -1i32)
+    if dp >= 0i32 && dp <= 100i32 { c.decapitate_pct = dp.to_f32() }
+    config_sanitize(c)
+}
+
+/// Loads `SwConfig` from `Save` (falling back cleanly to defaults on missing/corrupt blob) and applies overrides.
+pub fn config_load(save_key: u64) -> SwConfig needs { marrow.Core, marrow.Save } {
+    let buf: [u8; 128] = [0u8; 128]
+    let n: i64 = marrow.Save.load_blob(save_key, mut buf)
+    let base: SwConfig = if n == CFG_WIRE_BYTES.to_i64() {
+        config_decode(buf[0u64..CFG_WIRE_BYTES]) ?? config_default()
+    } else {
+        config_default()
+    }
+    config_apply_overrides(base)
+}
+
+/// Saves `cfg` to `Save` under `save_key`.
+pub fn config_save(save_key: u64, cfg: SwConfig) -> bool needs { marrow.Save } {
+    let raw: [u8; 108] = config_encode(cfg)
+    marrow.Save.save_blob(save_key, raw)
+}
+
+/// Computes an integer-snapped, viewport-clamped `(x, y)` HUD origin for a `w x h` widget.
+@budget(max_heap_allocs: 0)
+pub fn align_hud_pos(align: u8, off_x: i32, off_y: i32, w: i32, h: i32, vp_w: i32, vp_h: i32) -> (i32, i32) {
+    let col: u8 = align % 3u8
+    let row: u8 = align / 3u8
+    let bx: i32 = if col == 0u8 { 0i32 } else if col == 1u8 { (vp_w - w) / 2i32 } else { vp_w - w }
+    let by: i32 = if row == 0u8 { 0i32 } else if row == 1u8 { (vp_h - h) / 2i32 } else { vp_h - h }
+    let max_x: i32 = if vp_w > w { vp_w - w } else { 0i32 }
+    let max_y: i32 = if vp_h > h { vp_h - h } else { 0i32 }
+    (clamp_i32(bx + off_x, 0i32, max_x), clamp_i32(by + off_y, 0i32, max_y))
+}
+
+/// Returns the short display label for an `ALIGN_*` constant.
+pub fn align_label(align: u8) -> str {
+    match align {
+        0u8 => "Top Left",
+        1u8 => "Top Center",
+        2u8 => "Top Right",
+        3u8 => "Mid Left",
+        4u8 => "Center",
+        5u8 => "Mid Right",
+        6u8 => "Bot Left",
+        7u8 => "Bot Center",
+        _ => "Bot Right",
+    }
+}

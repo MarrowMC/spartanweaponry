@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "group": "spartanweaponry:explosive",
+  "key": {
+    "#": "#c:gunpowders",
+    "-": "#c:nuggets/iron"
+  },
+  "pattern": [
+    "###",
+    "---",
+    "###"
+  ],
+  "result": {
+    "id": "spartanweaponry:explosive_charge",
+    "count": 4
+  }
+}

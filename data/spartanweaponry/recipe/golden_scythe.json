@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "group": "spartanweaponry:scythe",
+  "key": {
+    "#": "#c:ingots/gold",
+    "/": "spartanweaponry:pole"
+  },
+  "pattern": [
+    "## ",
+    "  #",
+    " / "
+  ],
+  "result": {
+    "id": "spartanweaponry:golden_scythe"
+  }
+}

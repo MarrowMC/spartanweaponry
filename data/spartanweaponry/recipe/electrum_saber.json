@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "group": "spartanweaponry:saber",
+  "key": {
+    "#": "#c:ingots/electrum",
+    "|": "spartanweaponry:handle"
+  },
+  "pattern": [
+    " #",
+    " #",
+    "#|"
+  ],
+  "result": {
+    "id": "spartanweaponry:electrum_saber"
+  }
+}

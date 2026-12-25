@@ -1,0 +1,7 @@
+{
+  "parent": "spartanweaponry:item/base/katana_throwing",
+  "textures": {
+    "layer0": "spartanweaponry:item/tin_katana",
+    "layer1": "spartanweaponry:item/coating/katana"
+  }
+}

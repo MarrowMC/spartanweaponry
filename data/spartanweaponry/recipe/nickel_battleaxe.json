@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "group": "spartanweaponry:battleaxe",
+  "key": {
+    "#": "#c:ingots/nickel",
+    "/": "#c:rods/wooden",
+    "|": "spartanweaponry:handle"
+  },
+  "pattern": [
+    "###",
+    "#/#",
+    " | "
+  ],
+  "result": {
+    "id": "spartanweaponry:nickel_battleaxe"
+  }
+}

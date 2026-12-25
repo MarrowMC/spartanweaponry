@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:crafting_imbue",
+  "material": "spartanweaponry:iron_arrow",
+  "source": "minecraft:lingering_potion",
+  "result": {
+    "id": "spartanweaponry:tipped_iron_arrow",
+    "count": 8
+  }
+}

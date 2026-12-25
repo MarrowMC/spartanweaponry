@@ -1,0 +1,465 @@
+namespace spartanweaponry
+
+// Pure, zero-allocation combat, weapon-trait, oil, ranged, throwing-weapon,
+// decapitate, and oil-brewing math matching upstream Spartan Weaponry 3.2.1.
+
+/// Target facts used by `compute_melee_damage` (all pre-read before calculation).
+@derive(Copy, Eq)
+pub struct MeleeHitFacts {
+    /// True when the attacker has a non-empty item in the offhand.
+    pub attacker_offhand_occupied: bool
+    /// True when the attacker is riding a vehicle or mount.
+    pub attacker_riding: bool
+    /// Attacker yaw in degrees.
+    pub attacker_yaw: f32
+    /// Victim yaw in degrees.
+    pub victim_yaw: f32
+    /// True when the victim has no helmet (`HEAD`).
+    pub victim_no_head: bool
+    /// True when the victim has no chestplate (`CHEST`).
+    pub victim_no_chest: bool
+    /// True when the victim has no leggings (`LEGS`).
+    pub victim_no_legs: bool
+    /// True when the victim has no boots (`FEET`).
+    pub victim_no_feet: bool
+    /// Victim `minecraft:armor` attribute value.
+    pub victim_armor: f32
+    /// True when the victim is in `#minecraft:undead`.
+    pub victim_undead: bool
+}
+
+/// Output of `compute_melee_damage`.
+@derive(Copy, Eq)
+pub struct MeleeDamageResult {
+    /// Final damage after attacker trait modifiers.
+    pub damage: f32
+    /// True when at least one positive trait increased damage over `base_damage`.
+    pub boosted: bool
+    /// True when a penalty (such as `Two-Handed`) reduced damage below `base_damage`.
+    pub reduced: bool
+}
+
+/// Positive modulo in `[0, 360)` for finite angles, matching upstream `DamageBonusWeaponTrait.posMod`.
+@budget(max_heap_allocs: 0)
+pub fn angle_diff_deg(attacker_yaw: f32, victim_yaw: f32) -> f32 {
+    if !std.f32.is_finite(attacker_yaw) || !std.f32.is_finite(victim_yaw) {
+        return 180.0f32
+    }
+    let raw: f32 = (victim_yaw - attacker_yaw) + 180.0f32
+    let q: f32 = std.f32.floor(raw / 360.0f32)
+    let m: f32 = raw - q * 360.0f32
+    m - 180.0f32
+}
+
+/// Returns `true` when `attacker_yaw` is within `30.0` degrees of `victim_yaw` (facing victim's back).
+@budget(max_heap_allocs: 0)
+pub fn is_backstab(attacker_yaw: f32, victim_yaw: f32) -> bool {
+    let d: f32 = angle_diff_deg(attacker_yaw, victim_yaw)
+    let ad: f32 = if d < 0.0f32 { -d } else { d }
+    ad <= 30.0f32
+}
+
+/// Evaluates all attacker melee weapon-trait damage modifiers (zero-allocation).
+@budget(max_heap_allocs: 0)
+pub fn compute_melee_damage(
+    base_damage: f32,
+    traits: u64,
+    facts: MeleeHitFacts,
+    cfg: SwConfig,
+) -> MeleeDamageResult {
+    if !std.f32.is_finite(base_damage) || base_damage <= 0.0f32 {
+        return MeleeDamageResult { damage: 0.0f32, boosted: false, reduced: false }
+    }
+    let dmg: f32 = base_damage
+    let armor_ok: bool = !cfg.check_armor_value || facts.victim_armor <= cfg.max_armor_value
+
+    if facts.attacker_offhand_occupied {
+        if (traits & TRAIT_TWO_HANDED_2) != 0u64 {
+            dmg = dmg * 0.25f32
+        } else if (traits & TRAIT_TWO_HANDED_1) != 0u64 {
+            dmg = dmg * 0.5f32
+        }
+    }
+    if (traits & TRAIT_BONUS_CHEST) != 0u64 && facts.victim_no_chest && armor_ok {
+        dmg = dmg + (cfg.chest_mult - 1.0f32) * dmg
+    }
+    if (traits & TRAIT_BONUS_HEAD) != 0u64 && facts.victim_no_head && armor_ok {
+        dmg = dmg + (cfg.head_mult - 1.0f32) * dmg
+    }
+    if (traits & TRAIT_BONUS_UNARMOURED) != 0u64
+        && facts.victim_no_head && facts.victim_no_chest
+        && facts.victim_no_legs && facts.victim_no_feet && armor_ok
+    {
+        dmg = dmg + (cfg.unarmoured_mult - 1.0f32) * dmg
+    }
+    if (traits & TRAIT_BONUS_RIDING) != 0u64 && facts.attacker_riding {
+        dmg = dmg + (cfg.riding_mult - 1.0f32) * dmg
+    }
+    if (traits & TRAIT_BONUS_UNDEAD) != 0u64 && facts.victim_undead {
+        dmg = dmg + (cfg.undead_mult - 1.0f32) * dmg
+    }
+    if (traits & TRAIT_BONUS_BACKSTAB) != 0u64 && is_backstab(facts.attacker_yaw, facts.victim_yaw) {
+        dmg = dmg + (cfg.backstab_mult - 1.0f32) * dmg
+    }
+    if !std.f32.is_finite(dmg) || dmg < 0.0f32 {
+        dmg = base_damage
+    }
+    MeleeDamageResult {
+        damage: dmg
+        boosted: dmg > base_damage
+        reduced: dmg < base_damage
+    }
+}
+
+/// Computes `(remaining_damage, durability_cost)` for `DamageAbsorbWeaponTrait`.
+@budget(max_heap_allocs: 0)
+pub fn compute_damage_absorbed(damage: f32, factor: f32) -> (f32, u32) {
+    if !std.f32.is_finite(damage) || damage <= 0.0f32 || !std.f32.is_finite(factor) || factor <= 0.0f32 {
+        return (if std.f32.is_finite(damage) && damage > 0.0f32 { damage } else { 0.0f32 }, 0u32)
+    }
+    let f: f32 = if factor > 1.0f32 { 1.0f32 } else { factor }
+    let absorbed: f32 = std.f32.floor(damage * f)
+    let wear: u32 = if absorbed <= 0.0f32 { 0u32 }
+        else if absorbed >= 1000000.0f32 { 1000000u32 }
+        else { absorbed.to_u32() }
+    (damage * (1.0f32 - f), wear)
+}
+
+/// Computes durability wear (`1 + floor(damage)`) when blocking a melee hit with `MeleeBlock`.
+@budget(max_heap_allocs: 0)
+pub fn compute_parry_wear(damage: f32) -> u32 {
+    if !std.f32.is_finite(damage) || damage <= 0.0f32 {
+        return 1u32
+    }
+    let fl: f32 = std.f32.floor(damage)
+    if fl >= 1000000.0f32 { 1000001u32 } else { 1u32 + fl.to_u32() }
+}
+
+/// Computes the `minecraft:entity_interaction_range` `ADD_VALUE` bonus for `traits` (`0.0` if none).
+@budget(max_heap_allocs: 0)
+pub fn compute_reach_bonus(traits: u64, cfg: SwConfig) -> f64 {
+    if (traits & TRAIT_REACH_2) != 0u64 {
+        let d: f32 = cfg.reach2_value - 5.0f32
+        if d > 0.0f32 { d.to_f64() } else { 0.0f64 }
+    } else if (traits & TRAIT_REACH_1) != 0u64 {
+        let d: f32 = cfg.reach1_value - 5.0f32
+        if d > 0.0f32 { d.to_f64() } else { 0.0f64 }
+    } else {
+        0.0f64
+    }
+}
+
+/// Computes the `minecraft:sweeping_damage_ratio` `ADD_VALUE` for `Sweep II/III` matching upstream `PlayerMixin`.
+@budget(max_heap_allocs: 0)
+pub fn compute_sweep_ratio(traits: u64, attack_damage: f32, cfg: SwConfig) -> f64 {
+    let mag: f32 = if (traits & TRAIT_SWEEP_3) != 0u64 { cfg.sweep3_pct }
+        else if (traits & TRAIT_SWEEP_2) != 0u64 { cfg.sweep2_pct }
+        else { 0.0f32 }
+    if mag <= 0.0f32 || !std.f32.is_finite(attack_damage) || attack_damage <= 0.0f32 {
+        return 0.0f64
+    }
+    let res_dmg: f32 = attack_damage * mag
+    if res_dmg <= 1.0f32 {
+        return 0.0f64
+    }
+    let r: f32 = ((res_dmg - 1.0f32) / res_dmg) * mag
+    if r < 0.0f32 { 0.0f64 } else if r > 1.0f32 { 1.0f64 } else { r.to_f64() }
+}
+
+/// Computes the `SpeedModifierWeaponTrait` magnitude (`-0.3..=+0.3`, `ADD_MULTIPLIED_BASE`).
+@budget(max_heap_allocs: 0)
+pub fn compute_speed_mod(traits: u64) -> f32 {
+    let m: f32 = 0.0f32
+    if (traits & TRAIT_LIGHTWEIGHT_3) != 0u64 { m = m + 0.3f32 }
+    else if (traits & TRAIT_LIGHTWEIGHT_2) != 0u64 { m = m + 0.2f32 }
+    else if (traits & TRAIT_LIGHTWEIGHT_1) != 0u64 { m = m + 0.1f32 }
+    if (traits & TRAIT_HEAVY_3) != 0u64 { m = m - 0.3f32 }
+    else if (traits & TRAIT_HEAVY_2) != 0u64 { m = m - 0.2f32 }
+    else if (traits & TRAIT_HEAVY_1) != 0u64 { m = m - 0.1f32 }
+    m
+}
+
+/// Computes `TwoHanded` Mining Fatigue amplifier (`-1` none, `2` = III, `3` = IV).
+@budget(max_heap_allocs: 0)
+pub fn compute_two_handed_fatigue_amp(main_traits: u64, off_traits: u64, both_occupied: bool) -> i32 {
+    if !both_occupied {
+        return -1i32
+    }
+    let combined: u64 = main_traits | off_traits
+    if (combined & TRAIT_TWO_HANDED_2) != 0u64 { 3i32 }
+    else if (combined & TRAIT_TWO_HANDED_1) != 0u64 { 2i32 }
+    else { -1i32 }
+}
+
+/// Computes armor-piercing post-armor damage matching upstream `LivingEntityMixin` and vanilla `CombatRules`.
+@budget(max_heap_allocs: 0)
+pub fn compute_armor_pierce(damage: f32, armor: f32, toughness: f32, pierce_pct: f32) -> f32 {
+    if !std.f32.is_finite(damage) || damage <= 0.0f32 {
+        return 0.0f32
+    }
+    let pct: f32 = if !std.f32.is_finite(pierce_pct) || pierce_pct < 0.0f32 { 0.0f32 }
+        else if pierce_pct > 100.0f32 { 100.0f32 }
+        else { pierce_pct }
+    let ap: f32 = damage * (pct / 100.0f32)
+    let reg: f32 = damage - ap
+    let a: f32 = if armor < 0.0f32 { 0.0f32 } else { armor }
+    let t: f32 = if toughness < 0.0f32 { 0.0f32 } else { toughness }
+    let f: f32 = 2.0f32 + t / 4.0f32
+    let lo: f32 = a * 0.2f32
+    let raw: f32 = a - reg / f
+    let eff: f32 = if raw < lo { lo } else if raw > 20.0f32 { 20.0f32 } else { raw }
+    let reduced: f32 = reg * (1.0f32 - eff / 25.0f32)
+    ap + reduced
+}
+
+/// Computes oil-modified damage given whether the target matched the oil's predicate.
+@budget(max_heap_allocs: 0)
+pub fn compute_oil_damage(base_damage: f32, oil_id: u8, matched: bool, cfg: SwConfig) -> f32 {
+    if !matched || !std.f32.is_finite(base_damage) || base_damage <= 0.0f32 {
+        return base_damage
+    }
+    let is_strong: bool = oil_id == OIL_UNDEAD_STRONG || oil_id == OIL_ARTHROPOD_STRONG
+        || oil_id == OIL_CRYOTIC_STRONG || oil_id == OIL_NECROTIC_STRONG
+        || oil_id == OIL_CREEPER_STRONG || oil_id == OIL_AQUATIC_STRONG
+        || oil_id == OIL_ENDER_STRONG
+    let is_std: bool = oil_id == OIL_UNDEAD || oil_id == OIL_ARTHROPOD
+        || oil_id == OIL_CRYOTIC || oil_id == OIL_NECROTIC
+        || oil_id == OIL_CREEPER || oil_id == OIL_AQUATIC
+        || oil_id == OIL_ENDER
+    let mod_v: f32 = if is_strong { cfg.oil_dmg_strong } else if is_std { cfg.oil_dmg_normal } else { 0.0f32 }
+    base_damage + base_damage * mod_v
+}
+
+/// Computes `Longbow` draw time in seconds (`1.25` base, adjusted by `Lightweight`/`Heavy`).
+@budget(max_heap_allocs: 0)
+pub fn compute_longbow_draw_seconds(traits: u64) -> f32 {
+    1.25f32 * (1.0f32 - compute_speed_mod(traits))
+}
+
+/// Computes `Longbow` arrow speed factor from `charge_ticks` (capped at `1.25`).
+@budget(max_heap_allocs: 0)
+pub fn compute_longbow_speed(charge_ticks: i32) -> f32 {
+    if charge_ticks <= 0i32 {
+        return 0.0f32
+    }
+    let f0: f32 = charge_ticks.to_f32() / 20.0f32
+    let f: f32 = (f0 * f0 + f0 * 2.0f32) / 3.0f32
+    if f > 1.25f32 { 1.25f32 } else { f }
+}
+
+/// Computes `HeavyCrossbow` full load ticks (`25` base, `-5` per Quick Charge, scaled by `Lightweight`/`Heavy`).
+@budget(max_heap_allocs: 0)
+pub fn compute_crossbow_load_ticks(traits: u64, quick_charge_lvl: u32) -> i32 {
+    let base: i32 = std.f32.floor(25.0f32 * (1.0f32 - compute_speed_mod(traits))).to_i32()
+    let qc: i32 = if quick_charge_lvl > 5u32 { 25i32 } else { (quick_charge_lvl * 5u32).to_i32() }
+    let res: i32 = base - qc
+    if res < 1i32 { 1i32 } else { res }
+}
+
+/// Computes `HeavyCrossbow` full aim ticks (`10` base, `-2` per Sharpshooter, scaled by `Lightweight`/`Heavy`).
+@budget(max_heap_allocs: 0)
+pub fn compute_crossbow_aim_ticks(traits: u64, sharpshooter_lvl: u32) -> i32 {
+    let base: i32 = std.f32.floor(10.0f32 * (1.0f32 - compute_speed_mod(traits))).to_i32()
+    let ss: i32 = if sharpshooter_lvl > 5u32 { 10i32 } else { (sharpshooter_lvl * 2u32).to_i32() }
+    let res: i32 = base - ss
+    if res < 0i32 { 0i32 } else { res }
+}
+
+/// Computes `ThrowingWeapon` max ammo with `Expanse` (`+max(floor(base * 0.25), 1)` per level).
+@budget(max_heap_allocs: 0)
+pub fn compute_throwing_max_ammo(base_ammo: u16, expanse_lvl: u32) -> i32 {
+    let b: i32 = if base_ammo < 1u16 { 1i32 } else { base_ammo.to_i32() }
+    let inc: i32 = if b / 4i32 < 1i32 { 1i32 } else { b / 4i32 }
+    let lvl: i32 = if expanse_lvl > 10u32 { 10i32 } else { expanse_lvl.to_i32() }
+    b + inc * lvl
+}
+
+/// Computes `ThrowingWeapon` max charge ticks with `Supercharge` (`-20%` per level) and `Lightweight`/`Heavy`.
+@budget(max_heap_allocs: 0)
+pub fn compute_throwing_charge_ticks(base_ticks: u16, traits: u64, supercharge_lvl: u32) -> i32 {
+    let sc: f32 = if supercharge_lvl >= 5u32 { 0.0f32 } else { 1.0f32 - supercharge_lvl.to_f32() * 0.2f32 }
+    let t0: i32 = std.f32.floor(base_ticks.to_f32() * sc).to_i32()
+    let t1: i32 = std.f32.floor(t0.to_f32() * (1.0f32 - compute_speed_mod(traits))).to_i32()
+    if t1 < 1i32 { 1i32 } else { t1 }
+}
+
+/// Result of combining two matching throwing weapons in an anvil (`CommonEventHandler.handleAnvilUpdate`).
+@derive(Copy, Eq)
+pub struct AnvilThrowingMerge {
+    /// Resulting `ammo_used`.
+    pub ammo_used: i32
+    /// Resulting durability `damage`.
+    pub damage: i32
+    /// XP level cost (`1 + sum(enchant_levels)`).
+    pub xp_cost: i32
+}
+
+/// Pure anvil merge math for two matching throwing weapons (ready for `GAP-SW-07`).
+@budget(max_heap_allocs: 0)
+pub fn compute_anvil_throwing_merge(
+    left_orig: bool,
+    left_used: i32,
+    left_dmg: i32,
+    right_used: i32,
+    right_dmg: i32,
+    max_ammo: i32,
+    max_dmg: i32,
+    left_ench_level_sum: i32,
+) -> Option<AnvilThrowingMerge> {
+    if !left_orig || left_used <= 0i32 || max_ammo < 1i32 || max_dmg < 1i32 {
+        return .None
+    }
+    let lu: i32 = if left_used > max_ammo { max_ammo } else { left_used }
+    let ru: i32 = if right_used < 0i32 { 0i32 } else if right_used > max_ammo { max_ammo } else { right_used }
+    let ld: i32 = if left_dmg < 0i32 { 0i32 } else if left_dmg > max_dmg { max_dmg } else { left_dmg }
+    let rd: i32 = if right_dmg < 0i32 { 0i32 } else if right_dmg > max_dmg { max_dmg } else { right_dmg }
+    let combined: i32 = (max_ammo - lu) + (max_ammo - ru)
+    if combined > max_ammo { combined = max_ammo }
+    let dmg: i32 = ld + rd
+    if dmg > max_dmg {
+        combined = if combined > 0i32 { combined - 1i32 } else { 0i32 }
+        dmg = dmg - max_dmg
+    }
+    let esum: i32 = if left_ench_level_sum < 0i32 { 0i32 } else { left_ench_level_sum }
+    .Some(AnvilThrowingMerge { ammo_used: max_ammo - combined, damage: dmg, xp_cost: 1i32 + esum })
+}
+
+/// Result of applying per-ammo melee durability wear to a throwing weapon.
+@derive(Copy, Eq)
+pub struct ThrowingWearResult {
+    /// New `ammo_used`.
+    pub ammo_used: i32
+    /// New `damage`.
+    pub damage: i32
+    /// True if one ammo unit broke.
+    pub broke_unit: bool
+    /// True if the whole stack should be removed (non-original and now empty).
+    pub remove_stack: bool
+}
+
+/// Applies `wear` durability damage to one ammo unit of a throwing weapon without destroying remaining ammo.
+@budget(max_heap_allocs: 0)
+pub fn apply_throwing_wear(ammo_used: i32, damage: i32, max_ammo: i32, max_dmg: i32, original: bool, wear: i32) -> ThrowingWearResult {
+    if max_ammo < 1i32 || max_dmg < 1i32 || ammo_used >= max_ammo || wear <= 0i32 {
+        return ThrowingWearResult { ammo_used, damage, broke_unit: false, remove_stack: false }
+    }
+    let nd: i32 = damage + wear
+    if nd >= max_dmg {
+        let nu: i32 = ammo_used + 1i32
+        ThrowingWearResult {
+            ammo_used: nu
+            damage: 0i32
+            broke_unit: true
+            remove_stack: nu >= max_ammo && !original
+        }
+    } else {
+        ThrowingWearResult { ammo_used, damage: nd, broke_unit: false, remove_stack: false }
+    }
+}
+
+/// Computes the quiver icon fill-state (`0..=3` for small/medium, `0..=5` for large/huge) from non-empty slot count.
+@budget(max_heap_allocs: 0)
+pub fn compute_quiver_icon_state(non_empty_slots: u8, capacity: u8) -> u8 {
+    let cap: u8 = if capacity >= 9u8 { 5u8 } else { 3u8 }
+    if non_empty_slots > cap { cap } else { non_empty_slots }
+}
+
+/// Evaluates all 20 upstream `ModOilRecipes` chained oil brewing mixes (ready for `GAP-SW-04`).
+pub fn oil_brewing_output(from_oil: u8, reagent_hash: u64) -> Option<u8> {
+    let h_melon: u64 = prim.id_hash_full("minecraft:glistering_melon_slice")
+    let h_gapple: u64 = prim.id_hash_full("minecraft:golden_apple")
+    let h_magma: u64 = prim.id_hash_full("minecraft:magma_cream")
+    let h_fire: u64 = prim.id_hash_full("minecraft:fire_charge")
+    let h_pice: u64 = prim.id_hash_full("minecraft:packed_ice")
+    let h_bice: u64 = prim.id_hash_full("minecraft:blue_ice")
+    let h_feye: u64 = prim.id_hash_full("minecraft:fermented_spider_eye")
+    let h_glow: u64 = prim.id_hash_full("minecraft:glowstone_dust")
+    let h_sponge: u64 = prim.id_hash_full("minecraft:sponge")
+    let h_prism: u64 = prim.id_hash_full("minecraft:prismarine_crystals")
+    let h_gink: u64 = prim.id_hash_full("minecraft:glow_ink_sac")
+    let h_wrose: u64 = prim.id_hash_full("minecraft:wither_rose")
+    let h_wskull: u64 = prim.id_hash_full("minecraft:wither_skeleton_skull")
+    let h_bone: u64 = prim.id_hash_full("minecraft:bone")
+
+    if from_oil == OIL_NONE {
+        if reagent_hash == h_melon { return .Some(OIL_UNDEAD) }
+        if reagent_hash == h_magma { return .Some(OIL_ARTHROPOD) }
+        if reagent_hash == h_pice { return .Some(OIL_CRYOTIC) }
+        if reagent_hash == h_prism { return .Some(OIL_ENDER) }
+        if reagent_hash == h_wrose { return .Some(OIL_WITHER) }
+        return .None
+    }
+    if from_oil == OIL_UNDEAD {
+        if reagent_hash == h_gapple { return .Some(OIL_UNDEAD_STRONG) }
+        if reagent_hash == h_feye { return .Some(OIL_NECROTIC) }
+    } else if from_oil == OIL_UNDEAD_STRONG && reagent_hash == h_feye {
+        return .Some(OIL_NECROTIC_STRONG)
+    } else if from_oil == OIL_ARTHROPOD {
+        if reagent_hash == h_fire { return .Some(OIL_ARTHROPOD_STRONG) }
+        if reagent_hash == h_feye { return .Some(OIL_CREEPER) }
+    } else if from_oil == OIL_ARTHROPOD_STRONG && reagent_hash == h_feye {
+        return .Some(OIL_CREEPER_STRONG)
+    } else if from_oil == OIL_CRYOTIC && reagent_hash == h_bice {
+        return .Some(OIL_CRYOTIC_STRONG)
+    } else if from_oil == OIL_NECROTIC && reagent_hash == h_glow {
+        return .Some(OIL_NECROTIC_STRONG)
+    } else if from_oil == OIL_CREEPER && reagent_hash == h_fire {
+        return .Some(OIL_CREEPER_STRONG)
+    } else if from_oil == OIL_ENDER {
+        if reagent_hash == h_gink { return .Some(OIL_ENDER_STRONG) }
+        if reagent_hash == h_feye { return .Some(OIL_AQUATIC) }
+    } else if from_oil == OIL_ENDER_STRONG && reagent_hash == h_feye {
+        return .Some(OIL_AQUATIC_STRONG)
+    } else if from_oil == OIL_AQUATIC && reagent_hash == h_sponge {
+        return .Some(OIL_AQUATIC_STRONG)
+    } else if from_oil == OIL_WITHER {
+        if reagent_hash == h_wskull { return .Some(OIL_WITHER_STRONG) }
+        if reagent_hash == h_bone { return .Some(OIL_WITHER_LONG) }
+    }
+    .None
+}
+
+/// Maps all 20 upstream `decapitate` entity-type hashes to their dropped head/skull item hash (`0` if none).
+pub fn decapitate_skull_for_entity(entity_type_hash: u64) -> u64 {
+    if entity_type_hash == 0u64 { return 0u64 }
+    if entity_type_hash == prim.id_hash_full("minecraft:blaze") { return content.id_hash(MOD_ID, "blaze_head") }
+    if entity_type_hash == prim.id_hash_full("minecraft:cave_spider") { return content.id_hash(MOD_ID, "cave_spider_head") }
+    if entity_type_hash == prim.id_hash_full("minecraft:creeper") { return prim.id_hash_full("minecraft:creeper_head") }
+    if entity_type_hash == prim.id_hash_full("minecraft:drowned") { return content.id_hash(MOD_ID, "drowned_head") }
+    if entity_type_hash == prim.id_hash_full("minecraft:ender_dragon") { return prim.id_hash_full("minecraft:dragon_head") }
+    if entity_type_hash == prim.id_hash_full("minecraft:enderman") { return content.id_hash(MOD_ID, "enderman_head") }
+    if entity_type_hash == prim.id_hash_full("minecraft:evoker") { return content.id_hash(MOD_ID, "illager_head") }
+    if entity_type_hash == prim.id_hash_full("minecraft:husk") { return content.id_hash(MOD_ID, "husk_head") }
+    if entity_type_hash == prim.id_hash_full("minecraft:illusioner") { return content.id_hash(MOD_ID, "illager_head") }
+    if entity_type_hash == prim.id_hash_full("minecraft:piglin") { return prim.id_hash_full("minecraft:piglin_head") }
+    if entity_type_hash == prim.id_hash_full("minecraft:pillager") { return content.id_hash(MOD_ID, "illager_head") }
+    if entity_type_hash == prim.id_hash_full("minecraft:player") { return prim.id_hash_full("minecraft:player_head") }
+    if entity_type_hash == prim.id_hash_full("minecraft:skeleton") { return prim.id_hash_full("minecraft:skeleton_skull") }
+    if entity_type_hash == prim.id_hash_full("minecraft:spider") { return content.id_hash(MOD_ID, "spider_head") }
+    if entity_type_hash == prim.id_hash_full("minecraft:stray") { return content.id_hash(MOD_ID, "stray_skull") }
+    if entity_type_hash == prim.id_hash_full("minecraft:vindicator") { return content.id_hash(MOD_ID, "illager_head") }
+    if entity_type_hash == prim.id_hash_full("minecraft:witch") { return content.id_hash(MOD_ID, "witch_head") }
+    if entity_type_hash == prim.id_hash_full("minecraft:wither_skeleton") { return prim.id_hash_full("minecraft:wither_skeleton_skull") }
+    if entity_type_hash == prim.id_hash_full("minecraft:zombie") { return prim.id_hash_full("minecraft:zombie_head") }
+    if entity_type_hash == prim.id_hash_full("minecraft:zombified_piglin") { return content.id_hash(MOD_ID, "zombified_piglin_head") }
+    0u64
+}
+
+/// Deterministic xorshift64* PRNG step.
+@overflow(wrap)
+@budget(max_heap_allocs: 0)
+pub fn rng_next_u64(mut state: u64) -> u64 {
+    let x: u64 = if state == 0u64 { 0x9E37_79B9_7F4A_7C15u64 } else { state }
+    x = x ^ (x >> 12u64)
+    x = x ^ (x << 25u64)
+    x = x ^ (x >> 27u64)
+    state = x
+    x * 0x2545_F491_4F6C_DD1Du64
+}
+
+/// Returns a uniform `f32` in `[0.0, 1.0)`.
+@budget(max_heap_allocs: 0)
+pub fn rng_next_f32(mut state: u64) -> f32 {
+    let v: u64 = rng_next_u64(mut state) >> 40u64
+    v.to_f32() / 16777216.0f32
+}

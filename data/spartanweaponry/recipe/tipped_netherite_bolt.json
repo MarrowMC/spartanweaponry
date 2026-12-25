@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:crafting_imbue",
+  "material": "spartanweaponry:netherite_bolt",
+  "source": "minecraft:lingering_potion",
+  "result": {
+    "id": "spartanweaponry:tipped_netherite_bolt",
+    "count": 8
+  }
+}

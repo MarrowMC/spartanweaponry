@@ -1,0 +1,36 @@
+{
+  "parent": "spartanweaponry:spear",
+  "display": {
+    "announce_to_chat": true,
+    "description": {
+      "translate": "advancement.spartanweaponry.craft_pike.desc"
+    },
+    "frame": "task",
+    "hidden": false,
+    "icon": {
+      "id": "spartanweaponry:diamond_pike"
+    },
+    "show_toast": true,
+    "title": {
+      "translate": "advancement.spartanweaponry.craft_pike.title"
+    }
+  },
+  "criteria": {
+    "has_pike": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "#spartanweaponry:pikes"
+          }
+        ]
+      }
+    }
+  },
+  "requirements": [
+    [
+      "has_pike"
+    ]
+  ],
+  "sends_telemetry_event": false
+}

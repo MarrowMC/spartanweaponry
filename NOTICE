@@ -1,0 +1,34 @@
+Spartan Weaponry (Unofficial Marrow Port)
+Copyright 2026 MarrowMC contributors
+
+This repository is an unofficial, clean-room port of Spartan Weaponry to the
+standalone Marrow mod loader (written in Blood for Minecraft Java Edition 26.4.1).
+It is not made by, endorsed by, or affiliated with ObliviousSpartan, xwerffx,
+or Mojang Studios.
+
+Upstream project:
+  Spartan Weaponry (https://github.com/ObliviousSpartan/SpartanWeaponry)
+  Branch: 1.20.1 (version 3.2.1)
+  Commit: e45342c53cd2c6fb185d149019fd326e4c1ac696
+  License: Apache License, Version 2.0 (see LICENSE-UPSTREAM)
+  Author: ObliviousSpartan
+  Credits: xwerffx (weapon ideas and most of the art); translators alexvirgo13
+  (Spanish), Samlegamer (French), MrMikeForDev (Chinese), and SplashedTomato
+  (Russian).
+
+Summary of modifications (Apache License 2.0, Section 4(b)):
+  - All executable mod code was rewritten from scratch in Blood against the
+    standalone Marrow SDK; no upstream Java, Forge, or Mixin code is included.
+  - Upstream static assets and data (item/coating/projectile/particle/effect/
+    model/slot/crosshair textures, item models, sound definitions, particle
+    definitions, translations, recipes, tags, loot tables, damage types, and
+    advancements) were migrated to Minecraft 26.4.1 formats (including new
+    assets/spartanweaponry/items/*.json definitions, data-driven enchantments,
+    data-driven villager trades, 3D cuboid skull block models referencing
+    vanilla 26.4.1 entity textures via atlas entries, and c:* common tags).
+  - Upstream container GUI sheets (textures/gui/quiver_*.png and
+    textures/gui/tooltip/quiver.png) and combined skull textures
+    (textures/entity/skull/*.png) were excluded; quiver GUIs and tooltips are
+    drawn with Marrow's native 9-slice pixel-art widgets, and mob heads
+    reference vanilla Minecraft entity textures directly at runtime without
+    bundling them.

@@ -1,0 +1,7 @@
+{
+  "parent": "spartanweaponry:item/base/longsword",
+  "textures": {
+    "layer0": "spartanweaponry:item/invar_longsword",
+    "layer1": "spartanweaponry:item/coating/longsword"
+  }
+}

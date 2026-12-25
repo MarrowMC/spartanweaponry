@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "group": "spartanweaponry:grease_ball",
+  "key": {
+    "#": "#c:foods/raw_meat",
+    "O": "#c:slime_balls"
+  },
+  "pattern": [
+    " # ",
+    "#O#",
+    " # "
+  ],
+  "result": {
+    "id": "spartanweaponry:grease_ball"
+  }
+}

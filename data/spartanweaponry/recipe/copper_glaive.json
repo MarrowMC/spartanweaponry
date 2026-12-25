@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "group": "spartanweaponry:glaive",
+  "key": {
+    "#": "#c:ingots/copper",
+    "/": "spartanweaponry:pole"
+  },
+  "pattern": [
+    " #",
+    " #",
+    " /"
+  ],
+  "result": {
+    "id": "spartanweaponry:copper_glaive"
+  }
+}

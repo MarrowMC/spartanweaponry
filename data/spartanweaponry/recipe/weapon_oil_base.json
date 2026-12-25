@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "spartanweaponry:grease_ball",
+    "minecraft:glass_bottle",
+    "minecraft:glass_bottle",
+    "minecraft:glass_bottle"
+  ],
+  "result": {
+    "id": "spartanweaponry:weapon_oil",
+    "count": 3,
+    "components": {
+      "minecraft:custom_data": {
+        "sw_oil": "none"
+      }
+    }
+  }
+}

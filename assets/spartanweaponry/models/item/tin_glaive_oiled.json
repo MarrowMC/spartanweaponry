@@ -1,0 +1,7 @@
+{
+  "parent": "spartanweaponry:item/base/glaive",
+  "textures": {
+    "layer0": "spartanweaponry:item/tin_glaive",
+    "layer1": "spartanweaponry:item/coating/glaive"
+  }
+}

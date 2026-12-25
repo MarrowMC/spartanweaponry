@@ -1,0 +1,15 @@
+{
+  "type": "minecraft:block",
+  "pools": [
+    {
+      "rolls": 1,
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "spartanweaponry:husk_head"
+        }
+      ]
+    }
+  ],
+  "random_sequence": "spartanweaponry:blocks/husk_wall_head"
+}

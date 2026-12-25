@@ -1,0 +1,36 @@
+{
+  "parent": "spartanweaponry:root",
+  "display": {
+    "announce_to_chat": true,
+    "description": {
+      "translate": "advancement.spartanweaponry.craft_battleaxe.desc"
+    },
+    "frame": "task",
+    "hidden": false,
+    "icon": {
+      "id": "spartanweaponry:diamond_battleaxe"
+    },
+    "show_toast": true,
+    "title": {
+      "translate": "advancement.spartanweaponry.craft_battleaxe.title"
+    }
+  },
+  "criteria": {
+    "has_battleaxe": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "#spartanweaponry:battleaxes"
+          }
+        ]
+      }
+    }
+  },
+  "requirements": [
+    [
+      "has_battleaxe"
+    ]
+  ],
+  "sends_telemetry_event": false
+}

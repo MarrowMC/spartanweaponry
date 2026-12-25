@@ -1,0 +1,36 @@
+{
+  "parent": "spartanweaponry:root",
+  "display": {
+    "announce_to_chat": true,
+    "description": {
+      "translate": "advancement.spartanweaponry.craft_longbow.desc"
+    },
+    "frame": "task",
+    "hidden": false,
+    "icon": {
+      "id": "spartanweaponry:wooden_longbow"
+    },
+    "show_toast": true,
+    "title": {
+      "translate": "advancement.spartanweaponry.craft_longbow.title"
+    }
+  },
+  "criteria": {
+    "has_longbow": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "#spartanweaponry:longbows"
+          }
+        ]
+      }
+    }
+  },
+  "requirements": [
+    [
+      "has_longbow"
+    ]
+  ],
+  "sends_telemetry_event": false
+}

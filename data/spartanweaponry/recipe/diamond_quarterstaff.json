@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "group": "spartanweaponry:quarterstaff",
+  "key": {
+    "#": "#c:gems/diamond",
+    "/": "spartanweaponry:pole"
+  },
+  "pattern": [
+    "  #",
+    " / ",
+    "#  "
+  ],
+  "result": {
+    "id": "spartanweaponry:diamond_quarterstaff"
+  }
+}

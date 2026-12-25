@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "group": "spartanweaponry:quarterstaff",
+  "key": {
+    "#": "#c:ingots/tin",
+    "/": "spartanweaponry:pole"
+  },
+  "pattern": [
+    "  #",
+    " / ",
+    "#  "
+  ],
+  "result": {
+    "id": "spartanweaponry:tin_quarterstaff"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "replace": false,
+  "values": [
+    "spartanweaponry:weaponsmith/1/emerald_iron_dagger",
+    "spartanweaponry:weaponsmith/1/emerald_iron_longsword",
+    "spartanweaponry:weaponsmith/1/emerald_iron_katana",
+    "spartanweaponry:weaponsmith/1/emerald_iron_spear",
+    "spartanweaponry:weaponsmith/1/emerald_iron_flanged_mace",
+    "spartanweaponry:weaponsmith/1/emerald_iron_quarterstaff"
+  ]
+}

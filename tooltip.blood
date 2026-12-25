@@ -1,0 +1,577 @@
+namespace spartanweaponry
+
+// Client-side `HOOK_ITEM_TOOLTIP` handler:
+// - `TOOLTIP_KIND_NAME`: dynamic names for `weapon_oil` (18 oils + 16 potion oils)
+//   and `tipped_*_{arrow,bolt}` (via `ItemDetails.potion_hash`).
+// - `TOOLTIP_KIND_LINES`: oilable / inline `ClientOilCoatingTooltip` bar, weapon
+//   traits with `SHIFT` descriptions, material bonus traits, uncraftable tag hint,
+//   longbow / heavy crossbow / throwing weapon / arrow / bolt / dynamite / head /
+//   basic / smithing template tooltips, and inline `ClientQuiverTooltip` slot grid.
+
+priv const C_WHITE: u32 = 0xFFFF_FFFFu32
+priv const C_GRAY: u32 = 0xAAAA_AAFFu32
+priv const C_DARK_GRAY: u32 = 0x5555_55FFu32
+priv const C_GOLD: u32 = 0xFFAA_00FFu32
+priv const C_YELLOW: u32 = 0xFFFF_55FFu32
+priv const C_GREEN: u32 = 0x55FF_55FFu32
+priv const C_DARK_GREEN: u32 = 0x00AA_00FFu32
+priv const C_AQUA: u32 = 0x55FF_FFFFu32
+priv const C_DARK_AQUA: u32 = 0x00AA_AAFFu32
+priv const C_BLUE: u32 = 0x5555_FFFFu32
+priv const C_RED: u32 = 0xFF55_55FFu32
+priv const C_DARK_RED: u32 = 0xAA00_00FFu32
+priv const C_DARK_PURPLE: u32 = 0xAA00_AAFFu32
+
+priv const TT_OUTLINE: u32 = 0x1010_14FFu32
+priv const TT_PANEL: u32 = 0xC6C6_C6FFu32
+priv const TT_SLOT_DARK: u32 = 0x3737_37FFu32
+priv const TT_SLOT_LIGHT: u32 = 0xFFFF_FFFFu32
+priv const TT_SLOT_BG: u32 = 0x8B8B_8BFFu32
+priv const TT_PRIO_GOLD: u32 = 0xFFD0_40FFu32
+
+/// Looks up `key` in the active locale via `Assets.localize`, returning `fallback` when absent.
+pub fn tr(key: str, fallback: str) -> str needs { marrow.Assets } {
+    let buf: [u8; 256] = [0u8; 256]
+    let n: u32 = marrow.Assets.localize(prim.id_hash_full(key), mut buf)
+    if n == 0u32 { return fallback.clone() }
+    let take: u64 = if n.to_u64() > 256u64 { 256u64 } else { n.to_u64() }
+    let s: str = std.text.from_utf8_slice(buf[0u64..take]) ?? ""
+    if s.is_empty() || s == key { fallback.clone() } else { s }
+}
+
+/// Replaces the first printf-style specifier (`%s`, `%d`, `%f`, `%.2f`) and unescapes `%%`.
+pub fn fmt_arg(tmpl: str, arg: str) -> str {
+    let n: u64 = tmpl.len()
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(n + arg.len() + 4u64)
+    let i: u64 = 0u64
+    let replaced: bool = false
+    while i < n {
+        let ch: u8 = tmpl.byte(i)
+        if ch == '%' && i + 1u64 < n {
+            let nx: u8 = tmpl.byte(i + 1u64)
+            if nx == '%' {
+                out.push_byte('%')
+                i += 2u64
+                continue
+            }
+            if !replaced && (nx == 's' || nx == 'd' || nx == 'f') {
+                out.push_str(arg)
+                replaced = true
+                i += 2u64
+                continue
+            }
+            if !replaced && nx == '.' && i + 3u64 < n && tmpl.byte(i + 3u64) == 'f' {
+                out.push_str(arg)
+                replaced = true
+                i += 4u64
+                continue
+            }
+        }
+        out.push_byte(ch)
+        i += 1u64
+    }
+    out.to_str() ?? tmpl.clone()
+}
+
+/// Formats a non-negative `f32` to at most 2 decimal places without trailing zeros (for example `1.25`, `50`, `0.5`).
+pub fn fmt_num(v: f32) -> str {
+    if !std.f32.is_finite(v) { return "0" }
+    let neg: bool = v < 0.0f32
+    let av: f32 = if neg { -v } else { v }
+    let scaled: i64 = std.f32.floor(av * 100.0f32 + 0.5f32).to_i64()
+    let whole: i64 = scaled / 100i64
+    let frac: i64 = scaled % 100i64
+    let pfx: str = if neg { "-" } else { "" }
+    if frac == 0i64 {
+        "$pfx$whole"
+    } else if frac % 10i64 == 0i64 {
+        let t: i64 = frac / 10i64
+        "$pfx$whole.$t"
+    } else if frac < 10i64 {
+        "$pfx$whole.0$frac"
+    } else {
+        "$pfx$whole.$frac"
+    }
+}
+
+/// Formats `ticks` as `M:SS` (for potion-oil tooltips).
+pub fn fmt_duration(ticks: i32) -> str {
+    let secs: i32 = if ticks <= 0i32 { 0i32 } else { ticks / 20i32 }
+    let m: i32 = secs / 60i32
+    let s: i32 = secs % 60i32
+    if s < 10i32 { "$m:0$s" } else { "$m:$s" }
+}
+
+/// Resolves the localized display name of an `OilState`.
+pub fn oil_display_name(s: OilState) -> str needs { marrow.Assets } {
+    if s.oil_id == OIL_POTION && s.potion_idx.to_u64() < POTION_OIL_COUNT {
+        let ps: PotionOilSpec = potion_oil_spec(s.potion_idx)
+        let base: str = tr("item.spartanweaponry.weapon_oil.potion", "Oil")
+        let key: str = "item.spartanweaponry.proj_tipped.effect.${ps.lang_suffix}"
+        let fb: str = "%s of ${ps.label}"
+        return fmt_arg(tr(key, fb), base)
+    }
+    let sp: OilSpec = oil_spec(s.oil_id)
+    let key: str = "item.spartanweaponry.weapon_oil.${sp.key}"
+    tr(key, sp.fallback_name)
+}
+
+priv fn roman(lvl: u8) -> str {
+    match lvl {
+        1u8 => "I",
+        2u8 => "II",
+        3u8 => "III",
+        4u8 => "IV",
+        _ => "V",
+    }
+}
+
+priv fn add_line(text: str, rgba: u32, flags: u8) needs { marrow.Ui } {
+    let _ = marrow.Ui.tooltip_add_line(text, rgba, flags | marrow.TOOLTIP_STYLE_AFTER_TITLE)
+}
+
+priv fn emit_one_trait(bit: u64, shift: bool, cfg: SwConfig) needs { marrow.Ui, marrow.Assets } {
+    let title: str = ""
+    let desc: str = ""
+    let positive: bool = true
+    if bit == TRAIT_THROWABLE {
+        title = tr("tooltip.spartanweaponry.trait.throwable", "Throwable")
+        desc = tr("tooltip.spartanweaponry.trait.throwable.desc", "This weapon can be thrown at foes")
+    } else if bit == TRAIT_BLOCK_MELEE {
+        title = tr("tooltip.spartanweaponry.trait.block_melee", "Melee Block")
+        desc = tr("tooltip.spartanweaponry.trait.block_melee.desc", "Can block melee attacks, but will not block projectiles")
+    } else if bit == TRAIT_TWO_HANDED_1 || bit == TRAIT_TWO_HANDED_2 {
+        positive = false
+        let lvl: u8 = if bit == TRAIT_TWO_HANDED_2 { 2u8 } else { 1u8 }
+        let pct: str = if lvl == 2u8 { "75" } else { "50" }
+        title = fmt_arg(tr("tooltip.spartanweaponry.trait.two_handed", "Two-Handed %s"), roman(lvl))
+        desc = fmt_arg(tr("tooltip.spartanweaponry.trait.two_handed.desc", "Any item in the opposite hand slows attack speed and reduces damage by %d%%"), pct)
+    } else if bit == TRAIT_BONUS_CHEST {
+        title = tr("tooltip.spartanweaponry.trait.extra_damage_chest", "Chest Damage Bonus")
+        desc = fmt_arg(tr("tooltip.spartanweaponry.trait.extra_damage_chest.desc", "+%f%% damage when the foe has no Chest Armor"), fmt_num((cfg.chest_mult - 1.0f32) * 100.0f32))
+    } else if bit == TRAIT_BONUS_HEAD {
+        title = tr("tooltip.spartanweaponry.trait.extra_damage_helmet", "Head Damage Bonus")
+        desc = fmt_arg(tr("tooltip.spartanweaponry.trait.extra_damage_helmet.desc", "+%f%% damage when the foe has no Head Armor"), fmt_num((cfg.head_mult - 1.0f32) * 100.0f32))
+    } else if bit == TRAIT_BONUS_UNARMOURED {
+        title = tr("tooltip.spartanweaponry.trait.extra_damage_unarmoured", "Unarmoured Damage Bonus")
+        desc = fmt_arg(tr("tooltip.spartanweaponry.trait.extra_damage_unarmoured.desc", "+%f%% damage when the foe has no Armor"), fmt_num((cfg.unarmoured_mult - 1.0f32) * 100.0f32))
+    } else if bit == TRAIT_BONUS_RIDING {
+        title = tr("tooltip.spartanweaponry.trait.extra_damage_riding", "Riding Damage Bonus")
+        desc = fmt_arg(tr("tooltip.spartanweaponry.trait.extra_damage_riding.desc", "+%f%% damage while riding a mount or vehicle"), fmt_num((cfg.riding_mult - 1.0f32) * 100.0f32))
+    } else if bit == TRAIT_BONUS_THROWN_1 || bit == TRAIT_BONUS_THROWN_2 {
+        let lvl: u8 = if bit == TRAIT_BONUS_THROWN_2 { 2u8 } else { 1u8 }
+        let mult: f32 = if lvl == 2u8 { cfg.throw_javelin_mult } else { cfg.throw_mult }
+        title = fmt_arg(tr("tooltip.spartanweaponry.trait.extra_damage_thrown", "Throwing Damage Bonus %s"), roman(lvl))
+        desc = fmt_arg(tr("tooltip.spartanweaponry.trait.extra_damage_thrown.desc", "+%f%% damage when this weapon is thrown"), fmt_num((mult - 1.0f32) * 100.0f32))
+    } else if bit == TRAIT_BONUS_UNDEAD {
+        title = tr("tooltip.spartanweaponry.trait.extra_damage_undead", "Undead Damage Bonus")
+        desc = fmt_arg(tr("tooltip.spartanweaponry.trait.extra_damage_undead.desc", "+%f%% damage against Undead foes"), fmt_num((cfg.undead_mult - 1.0f32) * 100.0f32))
+    } else if bit == TRAIT_BONUS_BACKSTAB {
+        title = tr("tooltip.spartanweaponry.trait.extra_damage_backstab", "Backstab Damage Bonus")
+        desc = fmt_arg(tr("tooltip.spartanweaponry.trait.extra_damage_backstab.desc", "+%.2f%% damage when this weapon hits the back of a foe"), fmt_num((cfg.backstab_mult - 1.0f32) * 100.0f32))
+    } else if bit == TRAIT_DAMAGE_ABSORB {
+        title = tr("tooltip.spartanweaponry.trait.damage_absorb", "Damage Absorption")
+        desc = fmt_arg(tr("tooltip.spartanweaponry.trait.damage_absorb.desc", "%d%% of damage taken dealt in durability from this weapon"), fmt_num(cfg.damage_absorb_factor * 100.0f32))
+    } else if bit == TRAIT_REACH_1 || bit == TRAIT_REACH_2 {
+        let lvl: u8 = if bit == TRAIT_REACH_2 { 2u8 } else { 1u8 }
+        let delta: f32 = (if lvl == 2u8 { cfg.reach2_value } else { cfg.reach1_value }) - 5.0f32
+        title = fmt_arg(tr("tooltip.spartanweaponry.trait.reach", "Reach %s"), roman(lvl))
+        desc = "+${fmt_num(delta)} Entity Interaction Range"
+    } else if bit == TRAIT_SWEEP_1 {
+        title = fmt_arg(tr("tooltip.spartanweaponry.trait.sweep_damage", "Sweep %s"), "I")
+        desc = fmt_arg(tr("tooltip.spartanweaponry.trait.sweep_damage.fixed.desc", "All targets in sweep range take %f damage"), "1")
+    } else if bit == TRAIT_SWEEP_2 || bit == TRAIT_SWEEP_3 {
+        let lvl: u8 = if bit == TRAIT_SWEEP_3 { 3u8 } else { 2u8 }
+        let pct: f32 = if lvl == 3u8 { cfg.sweep3_pct } else { cfg.sweep2_pct }
+        title = fmt_arg(tr("tooltip.spartanweaponry.trait.sweep_damage", "Sweep %s"), roman(lvl))
+        desc = fmt_arg(tr("tooltip.spartanweaponry.trait.sweep_damage.desc", "All targets in sweep range take %d%% of standard damage"), fmt_num(pct * 100.0f32))
+    } else if bit == TRAIT_KNOCKBACK {
+        title = tr("tooltip.spartanweaponry.trait.knockback", "Enhanced Knockback")
+        desc = tr("tooltip.spartanweaponry.trait.knockback.desc", "Foes get knocked back further away")
+    } else if bit == TRAIT_NAUSEA {
+        title = tr("tooltip.spartanweaponry.trait.nausea", "Nauseous Blow")
+        desc = fmt_arg(tr("tooltip.spartanweaponry.trait.nausea.desc", "Inflicts Nausea II (%ds) on hit, unless the foe is wearing a Helmet"), "10")
+    } else if bit == TRAIT_ARMOUR_PIERCING {
+        title = tr("tooltip.spartanweaponry.trait.armour_piercing", "Armor Piercing")
+        desc = fmt_arg(tr("tooltip.spartanweaponry.trait.armour_piercing.desc", "%d%% of damage inflicted ignores armor"), fmt_num(cfg.armor_pierce_pct))
+    } else if bit == TRAIT_SHIELD_BREACH {
+        title = tr("tooltip.spartanweaponry.trait.shield_breach", "Shield Breach")
+        desc = tr("tooltip.spartanweaponry.trait.shield_breach.desc", "Chance to breach a foe's shield")
+    } else if bit == TRAIT_VERSATILE_AXE {
+        let ax: str = tr("tooltip.spartanweaponry.trait.versatile.axe", "Axe")
+        title = fmt_arg(tr("tooltip.spartanweaponry.trait.versatile", "Versatile (%s)"), ax)
+        desc = tr("tooltip.spartanweaponry.trait.versatile.desc", "Can harvest blocks like the specified tool")
+    } else if bit == TRAIT_QUICK_STRIKE {
+        title = tr("tooltip.spartanweaponry.trait.quick_strike", "Quick Strike")
+        desc = tr("tooltip.spartanweaponry.trait.quick_strike.desc", "Deals a flurry of quick blows with short hurt resistance")
+    } else if bit == TRAIT_FIREPROOF {
+        title = tr("tooltip.spartanweaponry.trait.fireproof", "Fireproof")
+        desc = tr("tooltip.spartanweaponry.trait.fireproof.desc", "Will not be destroyed when dropped in fire or lava")
+    } else if bit == TRAIT_LIGHTWEIGHT_1 || bit == TRAIT_LIGHTWEIGHT_2 || bit == TRAIT_LIGHTWEIGHT_3 {
+        let lvl: u8 = if bit == TRAIT_LIGHTWEIGHT_3 { 3u8 } else if bit == TRAIT_LIGHTWEIGHT_2 { 2u8 } else { 1u8 }
+        title = fmt_arg(tr("tooltip.spartanweaponry.trait.lightweight", "Lightweight %s"), roman(lvl))
+        desc = tr("tooltip.spartanweaponry.trait.lightweight.desc", "Speeds up attack, draw, loading and charge time")
+    } else if bit == TRAIT_HEAVY_1 || bit == TRAIT_HEAVY_2 || bit == TRAIT_HEAVY_3 {
+        positive = false
+        let lvl: u8 = if bit == TRAIT_HEAVY_3 { 3u8 } else if bit == TRAIT_HEAVY_2 { 2u8 } else { 1u8 }
+        title = fmt_arg(tr("tooltip.spartanweaponry.trait.heavy", "Heavy %s"), roman(lvl))
+        desc = tr("tooltip.spartanweaponry.trait.heavy.desc", "Slows down attack, draw, loading and charge time")
+    } else if bit == TRAIT_DECAPITATE {
+        title = tr("tooltip.spartanweaponry.trait.decapitate", "Decapitate")
+        desc = fmt_arg(tr("tooltip.spartanweaponry.trait.decapitate.desc", "Gives a %f%% chance of dropping a head or skull when killing a mob"), fmt_num(cfg.decapitate_pct))
+    } else if bit == TRAIT_HARVESTER {
+        title = tr("tooltip.spartanweaponry.trait.harvester", "Harvester")
+        desc = tr("tooltip.spartanweaponry.trait.harvester.desc", "Harvests fully grown crops in a 3x3 area")
+    } else if bit == TRAIT_HAMMER_SLAM {
+        title = tr("tooltip.spartanweaponry.trait.hammer_slam", "Hammer Slam")
+        desc = tr("tooltip.spartanweaponry.trait.hammer_slam.desc", "Attacks all foes in a small area for half the weapon's damage")
+    } else {
+        return
+    }
+    let col: u32 = if positive { C_GREEN } else { C_RED }
+    add_line("- $title", col, 0u8)
+    if shift && !desc.is_empty() {
+        add_line("  $desc", C_GRAY, marrow.TOOLTIP_STYLE_ITALIC)
+    }
+}
+
+priv fn emit_trait_mask(mask: u64, shift: bool, cfg: SwConfig) needs { marrow.Ui, marrow.Assets } {
+    let i: u64 = 0u64
+    while i < TRAIT_COUNT {
+        let bit: u64 = 1u64 << i
+        if (mask & bit) != 0u64 {
+            emit_one_trait(bit, shift, cfg)
+        }
+        i += 1u64
+    }
+}
+
+priv fn emit_oil_coating_tooltip(cat: Catalog, oil: OilState) needs { marrow.Ui, marrow.Assets } {
+    if !oil_state_is_active(oil) {
+        add_line(tr("tooltip.spartanweaponry.oilable", "Can be coated with a Weapon Oil"), C_BLUE, 0u8)
+        return
+    }
+    let nm: str = oil_display_name(oil)
+    let uses_str: str = "Uses: ${oil.uses}/${oil.max_uses}"
+    let rgb: u32 = oil_state_rgb(oil)
+    let swatch_rgba: u32 = (rgb << 8u32) | 0xFFu32
+    let cb: marrow.TooltipCmdBuilder = marrow.tooltip_cmd_builder_new()
+    // Crisp 18x18 recessed icon cell + colored oil tint pip + name & uses + 1px durability bar.
+    let _ = marrow.tooltip_cmd_fill(mut cb, 0i32, 1i32, 18u16, 18u16, TT_OUTLINE)
+    let _ = marrow.tooltip_cmd_fill(mut cb, 1i32, 2i32, 16u16, 16u16, 0x2220_26FFu32)
+    let _ = marrow.tooltip_cmd_item(mut cb, 1i32, 2i32, cat.h_weapon_oil, 0u32, 1u32)
+    let _ = marrow.tooltip_cmd_fill(mut cb, 12i32, 13i32, 5u16, 5u16, TT_OUTLINE)
+    let _ = marrow.tooltip_cmd_fill(mut cb, 13i32, 14i32, 3u16, 3u16, swatch_rgba)
+    let _ = marrow.tooltip_cmd_text(mut cb, 22i32, 1i32, 1.0f32, C_GOLD, marrow.TOOLTIP_TEXT_SHADOW, nm)
+    let _ = marrow.tooltip_cmd_text(mut cb, 22i32, 10i32, 1.0f32, C_GREEN, marrow.TOOLTIP_TEXT_SHADOW, uses_str)
+    let w_name: f32 = marrow.Ui.measure_text(nm, 0u8, 1.0f32, 0u8)
+    let w_uses: f32 = marrow.Ui.measure_text(uses_str, 0u8, 1.0f32, 0u8)
+    let tw: f32 = if w_name > w_uses { w_name } else { w_uses }
+    let total_w: i32 = 24i32 + std.f32.floor(tw + 2.0f32).to_i32()
+    let cw: u16 = if total_w < 80i32 { 80u16 } else if total_w > 300i32 { 300u16 } else { total_w.to_u16() }
+    let _ = marrow.Ui.tooltip_add_component(cw, 21u16, cb.buf.view_of())
+}
+
+priv fn emit_oil_bottle_lines(oil: OilState, cfg: SwConfig) needs { marrow.Ui, marrow.Assets } {
+    add_line(tr("tooltip.spartanweaponry.weapon_oil.desc", "Coat weapons with this oil to apply special bonuses. Has limited uses."), C_GRAY, marrow.TOOLTIP_STYLE_ITALIC)
+    if oil.oil_id == OIL_NONE {
+        add_line(tr("tooltip.spartanweaponry.weapon_oil.base", "Has no effect. Requires further brewing in a Brewing Stand"), C_DARK_GRAY, 0u8)
+        return
+    }
+    if oil.oil_id == OIL_POTION && oil.potion_idx.to_u64() < POTION_OIL_COUNT {
+        let ps: PotionOilSpec = potion_oil_spec(oil.potion_idx)
+        let amp_s: str = if ps.amplifier > 0u8 { " ${roman(ps.amplifier + 1u8)}" } else { "" }
+        if ps.instant {
+            add_line("${ps.label}$amp_s", C_RED, 0u8)
+        } else {
+            let scaled: i32 = std.f32.floor(ps.duration_ticks.to_f32() * cfg.potion_oil_dur_mod).to_i32()
+            add_line("${ps.label}$amp_s (${fmt_duration(scaled)})", C_RED, 0u8)
+        }
+        add_line(fmt_arg(tr("tooltip.spartanweaponry.weapon_oil.uses", "%d Uses"), "${cfg.oil_uses_normal}"), C_DARK_GREEN, 0u8)
+        return
+    }
+    let sp: OilSpec = oil_spec(oil.oil_id)
+    let max_u: i32 = if sp.sustained { cfg.oil_uses_long } else { cfg.oil_uses_normal }
+    let pct: str = fmt_num((if sp.strong { cfg.oil_dmg_strong } else { cfg.oil_dmg_normal }) * 100.0f32)
+    add_line(tr("potion.whenDrank", "When Applied:"), C_DARK_PURPLE, 0u8)
+    if sp.pred != OIL_PRED_NONE && sp.mob_effect.is_empty() {
+        let k: str = "tooltip.spartanweaponry.weapon_oil.applied.${sp.family}"
+        add_line(fmt_arg(tr(k, "+%f%% bonus damage"), pct), C_BLUE, 0u8)
+    } else if sp.pred == OIL_PRED_ENDER {
+        let secs: str = fmt_num(sp.effect_ticks.to_f32() / 20.0f32)
+        add_line("+$pct% damage vs Ender mobs; Ender Disruption (${secs}s)", C_BLUE, 0u8)
+    } else {
+        let secs: str = fmt_num(sp.effect_ticks.to_f32() / 20.0f32)
+        let lvl: str = if sp.effect_amp > 0u8 { " ${roman(sp.effect_amp + 1u8)}" } else { "" }
+        add_line("Inflicts Wither$lvl for ${secs}s", C_BLUE, 0u8)
+    }
+    add_line(fmt_arg(tr("tooltip.spartanweaponry.weapon_oil.uses", "%d Uses"), "$max_u"), C_DARK_GREEN, 0u8)
+}
+
+priv fn emit_quiver_tooltip(meta_id: u32, slots_cap: u8, snbt: str) needs { marrow.Ui, marrow.WorldRead, marrow.Assets } {
+    // Replace vanilla's raw `minecraft:container` text lines with the pixel-art slot grid.
+    let _ = marrow.Ui.tooltip_suppress(marrow.TOOLTIP_SUPPRESS_CONTAINER)
+    let qm: QuiverMeta = parse_quiver_meta(snbt, slots_cap)
+    let st_lbl: str = if qm.ammo_collect {
+        tr("tooltip.spartanweaponry.enabled", "Enabled")
+    } else {
+        tr("tooltip.spartanweaponry.disabled", "Disabled")
+    }
+    let st_col: str = if qm.ammo_collect { "§a" } else { "§c" }
+    let pfx: str = tr("tooltip.spartanweaponry.quiver_collect_status", "Ammo Collect: ")
+    add_line("§3$pfx$st_col$st_lbl", C_DARK_AQUA, 0u8)
+    if slots_cap < 12u8 {
+        add_line(tr("tooltip.spartanweaponry.quiver_upgrade", "Upgrade using a Quiver Compartment & a Quiver Brace in a Smithing Table"), C_YELLOW, 0u8)
+    }
+
+    let empty_cs: marrow.ContainerSlot = marrow.ContainerSlot {
+        slot: 0u16, flags: 0u16, count: 0u32, item_hash: 0u64, meta_id: 0u32, damage: 0u32, max_damage: 0u32, pad0: 0u32,
+    }
+    let raw_slots: [marrow.ContainerSlot; 12] = [empty_cs; 12]
+    let got: u32 = if meta_id != 0u32 && meta_id != META_INVALID {
+        marrow.WorldRead.item_container_slots(meta_id, 0u32, mut raw_slots)
+    } else {
+        0u32
+    }
+    let grid: [QStack; 12] = [qstack_empty(); 12]
+    let gi: u64 = 0u64
+    while gi < got.to_u64() && gi < 12u64 {
+        let cs: marrow.ContainerSlot = raw_slots[gi]
+        let si: u64 = cs.slot.to_u64()
+        if si < slots_cap.to_u64() && cs.item_hash != 0u64 && cs.count > 0u32 {
+            grid[si] = QStack {
+                item_hash: cs.item_hash,
+                meta_id: if cs.meta_id == META_INVALID { 0u32 } else { cs.meta_id },
+                count: cs.count, max_stack: 64u16, damage: cs.damage, max_damage: cs.max_damage,
+            }
+        }
+        gi += 1u64
+    }
+
+    let cols: i32 = if slots_cap == 12u8 { 6i32 } else { slots_cap.to_i32() }
+    let rows: i32 = if slots_cap == 12u8 { 2i32 } else { 1i32 }
+    let w: i32 = 4i32 + cols * 18i32
+    let h: i32 = 4i32 + rows * 18i32
+    let cb: marrow.TooltipCmdBuilder = marrow.tooltip_cmd_builder_new()
+    let _ = marrow.tooltip_cmd_fill(mut cb, 0i32, 0i32, w.to_u16(), h.to_u16(), TT_OUTLINE)
+    let _ = marrow.tooltip_cmd_fill(mut cb, 1i32, 1i32, (w - 2i32).to_u16(), (h - 2i32).to_u16(), TT_PANEL)
+    let i: u64 = 0u64
+    while i < slots_cap.to_u64() {
+        let c: i32 = i.to_i32() % cols
+        let r: i32 = i.to_i32() / cols
+        let sx: i32 = 2i32 + c * 18i32
+        let sy: i32 = 2i32 + r * 18i32
+        if i == qm.priority_slot.to_u64() {
+            let _ = marrow.tooltip_cmd_fill(mut cb, sx, sy, 18u16, 18u16, TT_PRIO_GOLD)
+        } else {
+            let _ = marrow.tooltip_cmd_fill(mut cb, sx, sy, 18u16, 18u16, TT_SLOT_LIGHT)
+            let _ = marrow.tooltip_cmd_fill(mut cb, sx, sy, 17u16, 17u16, TT_SLOT_DARK)
+        }
+        let _ = marrow.tooltip_cmd_fill(mut cb, sx + 1i32, sy + 1i32, 16u16, 16u16, TT_SLOT_BG)
+        if !qstack_is_empty(grid[i]) {
+            let _ = marrow.tooltip_cmd_item(mut cb, sx + 1i32, sy + 1i32, grid[i].item_hash, grid[i].meta_id, grid[i].count)
+        }
+        i += 1u64
+    }
+    let _ = marrow.Ui.tooltip_add_component(w.to_u16(), (h + 2i32).to_u16(), cb.buf.view_of())
+}
+
+priv fn enchant_level_for(item_hash: u64, meta_id: u32, ench_hash: u64) -> u32 needs { marrow.WorldRead } {
+    if meta_id == 0u32 || meta_id == META_INVALID { return 0u32 }
+    let z: marrow.ItemEnchantment = marrow.ItemEnchantment { hash: 0u64, level: 0u32 }
+    let buf: [marrow.ItemEnchantment; 16] = [z; 16]
+    let n: u32 = marrow.WorldRead.item_enchantments_for(item_hash, meta_id, mut buf)
+    let i: u64 = 0u64
+    while i < n.to_u64() && i < 16u64 {
+        if buf[i].hash == ench_hash { return buf[i].level }
+        i += 1u64
+    }
+    0u32
+}
+
+priv fn potion_suffix_for_hash(cat: Catalog, ph: u64) -> str {
+    if ph == 0u64 { return "" }
+    let i: u64 = 0u64
+    while i < POTION_OIL_COUNT {
+        if cat.potion_hashes[i] == ph {
+            return potion_oil_spec(i.to_u8()).lang_suffix
+        }
+        i += 1u64
+    }
+    if ph == prim.id_hash_full("minecraft:healing") || ph == prim.id_hash_full("minecraft:strong_healing") { return "healing" }
+    if ph == prim.id_hash_full("minecraft:regeneration") || ph == prim.id_hash_full("minecraft:long_regeneration") || ph == prim.id_hash_full("minecraft:strong_regeneration") { return "regeneration" }
+    if ph == prim.id_hash_full("minecraft:swiftness") || ph == prim.id_hash_full("minecraft:long_swiftness") || ph == prim.id_hash_full("minecraft:strong_swiftness") { return "swiftness" }
+    if ph == prim.id_hash_full("minecraft:strength") || ph == prim.id_hash_full("minecraft:long_strength") || ph == prim.id_hash_full("minecraft:strong_strength") { return "strength" }
+    if ph == prim.id_hash_full("minecraft:leaping") || ph == prim.id_hash_full("minecraft:long_leaping") || ph == prim.id_hash_full("minecraft:strong_leaping") { return "leaping" }
+    if ph == prim.id_hash_full("minecraft:fire_resistance") || ph == prim.id_hash_full("minecraft:long_fire_resistance") { return "fire_resistance" }
+    if ph == prim.id_hash_full("minecraft:water_breathing") || ph == prim.id_hash_full("minecraft:long_water_breathing") { return "water_breathing" }
+    if ph == prim.id_hash_full("minecraft:night_vision") || ph == prim.id_hash_full("minecraft:long_night_vision") { return "night_vision" }
+    if ph == prim.id_hash_full("minecraft:invisibility") || ph == prim.id_hash_full("minecraft:long_invisibility") { return "invisibility" }
+    if ph == prim.id_hash_full("minecraft:turtle_master") || ph == prim.id_hash_full("minecraft:long_turtle_master") || ph == prim.id_hash_full("minecraft:strong_turtle_master") { return "turtle_master" }
+    if ph == prim.id_hash_full("minecraft:slow_falling") || ph == prim.id_hash_full("minecraft:long_slow_falling") { return "slow_falling" }
+    if ph == prim.id_hash_full("minecraft:luck") { return "luck" }
+    if ph == prim.id_hash_full("minecraft:water") { return "water" }
+    ""
+}
+
+/// Handles `HOOK_ITEM_TOOLTIP` for both dynamic names and tooltip lines/components.
+pub fn handle_item_tooltip(cat: Catalog, cfg: SwConfig, ctx: marrow.TooltipContext) needs { marrow.Ui, marrow.WorldRead, marrow.Assets } {
+    let .Some(kind) = catalog_lookup(cat, ctx.item_hash) else { return }
+
+    if ctx.kind == marrow.TOOLTIP_KIND_NAME {
+        match kind {
+            .WeaponOil => {
+                let snbt: str = read_custom_data_snbt(ctx.item_hash, ctx.meta_id)
+                let oil: OilState = parse_oil_state(snbt, cfg)
+                let nm: str = oil_display_name(oil)
+                let _ = marrow.Ui.tooltip_set_name(nm, 0u32, 0u8)
+            },
+            .Ammo { idx, tipped, .. } => {
+                if tipped && ctx.meta_id != 0u32 {
+                    if marrow.WorldRead.item_details_for(ctx.item_hash, ctx.meta_id) is .Some(det) {
+                        let sfx: str = potion_suffix_for_hash(cat, det.potion_hash)
+                        if !sfx.is_empty() {
+                            let sp: AmmoSpec = ammo_spec(idx)
+                            let base_nm: str = tr("item.spartanweaponry.${sp.base_path}", sp.base_path)
+                            let tmpl: str = tr("item.spartanweaponry.proj_tipped.effect.$sfx", "Tipped %s")
+                            let _ = marrow.Ui.tooltip_set_name(fmt_arg(tmpl, base_nm), 0u32, 0u8)
+                        }
+                    }
+                }
+            },
+            _ => {},
+        }
+        return
+    }
+
+    if (ctx.flags & marrow.TOOLTIP_FLAG_HIDE_TOOLTIP) != 0u32 {
+        return
+    }
+    let shift: bool = (ctx.flags & marrow.TOOLTIP_FLAG_SHIFT) != 0u32
+    let snbt: str = read_custom_data_snbt(ctx.item_hash, ctx.meta_id)
+
+    match kind {
+        .VanillaSword => {
+            let oil: OilState = parse_oil_state(snbt, cfg)
+            emit_oil_coating_tooltip(cat, oil)
+        },
+        .Weapon { arch, mat, traits, oilable } => {
+            if oilable {
+                let oil: OilState = parse_oil_state(snbt, cfg)
+                emit_oil_coating_tooltip(cat, oil)
+            }
+            let ms: MaterialSpec = material_spec(mat)
+            if ms.modded && !cfg.force_disable_uncraftable_tooltips {
+                let tag_nm: str = if ms.repair_tag.starts_with("#") { ms.repair_tag[1u64..ms.repair_tag.len()].clone() } else { ms.repair_tag.clone() }
+                add_line(fmt_arg(tr("tooltip.spartanweaponry.uncraftable_missing_material", "Cannot be crafted; Missing item in tag \"%s\""), tag_nm), C_RED, 0u8)
+            }
+            let a: ArchetypeSpec = archetype_spec(arch)
+            if arch == ARCH_LONGBOW {
+                let dt: str = fmt_num(compute_longbow_draw_seconds(traits))
+                add_line("§6Modifiers:", C_GOLD, 0u8)
+                add_line("§3Ammo Type: §7Arrows", C_DARK_AQUA, 0u8)
+                add_line("§3Draw Time: §7${dt}s", C_DARK_AQUA, 0u8)
+                add_line("§3Arrow Speed: §7x1.25", C_DARK_AQUA, 0u8)
+                if shift {
+                    add_line(tr("tooltip.spartanweaponry.longbow.desc", "Long-range version of the standard bow"), C_GRAY, marrow.TOOLTIP_STYLE_ITALIC)
+                }
+            } else if arch == ARCH_HEAVY_CROSSBOW {
+                let xm: CrossbowMeta = parse_crossbow_meta(snbt)
+                if xm.charged {
+                    let bs: AmmoSpec = ammo_spec(xm.bolt_idx)
+                    let bnm: str = tr("item.spartanweaponry.${bs.path}", bs.path)
+                    add_line("§aLoaded with: §f$bnm x${xm.bolt_count}", C_GREEN, 0u8)
+                }
+                let qc: u32 = enchant_level_for(ctx.item_hash, ctx.meta_id, cat.h_ench_quick_charge)
+                let ss: u32 = enchant_level_for(ctx.item_hash, ctx.meta_id, cat.h_ench_sharpshooter)
+                let lt: str = fmt_num(compute_crossbow_load_ticks(traits, qc).to_f32() / 20.0f32)
+                let at: str = fmt_num(compute_crossbow_aim_ticks(traits, ss).to_f32() / 20.0f32)
+                add_line("§6Modifiers:", C_GOLD, 0u8)
+                add_line("§3Ammo Type: §7Bolts", C_DARK_AQUA, 0u8)
+                add_line("§3Load Time: §7${lt}s", C_DARK_AQUA, 0u8)
+                add_line("§3Aim Time: §7${at}s", C_DARK_AQUA, 0u8)
+                if shift {
+                    add_line(tr("tooltip.spartanweaponry.heavy_crossbow.desc", "High damage & Long-ranged"), C_GRAY, marrow.TOOLTIP_STYLE_ITALIC)
+                }
+            } else if a.wtype == WTYPE_THROWING {
+                let exp_lvl: u32 = enchant_level_for(ctx.item_hash, ctx.meta_id, cat.h_ench_expanse)
+                let sc_lvl: u32 = enchant_level_for(ctx.item_hash, ctx.meta_id, cat.h_ench_supercharge)
+                let max_a: i32 = compute_throwing_max_ammo(a.max_ammo, exp_lvl)
+                let tm: ThrowingMeta = parse_throwing_meta(snbt, max_a)
+                if tm.has_tag && !tm.original {
+                    add_line(tr("tooltip.spartanweaponry.throwable.not_original", "Cannot be repaired or enchanted and will not leave an empty stack"), C_DARK_RED, 0u8)
+                }
+                let rem: i32 = max_a - tm.ammo_used
+                let ct: str = fmt_num(compute_throwing_charge_ticks(a.charge_ticks, traits, sc_lvl).to_f32() / 20.0f32)
+                add_line("§3Ammo: §7$rem/$max_a", C_DARK_AQUA, 0u8)
+                add_line("§3Charge Time: §7$ct seconds", C_DARK_AQUA, 0u8)
+            }
+
+            let arch_traits: u64 = a.traits
+            let mat_traits: u64 = traits & (~arch_traits)
+            if arch_traits != 0u64 || mat_traits != 0u64 {
+                if shift {
+                    add_line("§6Traits: §8[Showing details]", C_GOLD, 0u8)
+                } else {
+                    add_line("§6Traits: §8[Press §bSHIFT§8 to show details]", C_GOLD, 0u8)
+                }
+                emit_trait_mask(arch_traits, shift, cfg)
+                if mat_traits != 0u64 {
+                    add_line(tr("tooltip.spartanweaponry.trait.material_bonus", "Material Bonus:"), C_AQUA, 0u8)
+                    emit_trait_mask(mat_traits, shift, cfg)
+                }
+            }
+        },
+        .Ammo { idx, .. } => {
+            let sp: AmmoSpec = ammo_spec(idx)
+            add_line("§6Modifiers:", C_GOLD, 0u8)
+            if sp.explosive {
+                add_line(tr("tooltip.spartanweaponry.modifiers.projectile.impact.explosion", "Explodes on impact"), C_RED, 0u8)
+            } else {
+                add_line("§3Base Damage: §7${fmt_num(sp.base_damage)}", C_DARK_AQUA, 0u8)
+            }
+            add_line("§3Range: §7x${fmt_num(sp.range_mult)}", C_DARK_AQUA, 0u8)
+            if sp.armor_pierce > 0.0f32 {
+                add_line("§3Armor Piercing: §7${fmt_num(sp.armor_pierce * 100.0f32)}%", C_DARK_AQUA, 0u8)
+            }
+            if sp.spectral {
+                add_line(tr("tooltip.spartanweaponry.modifiers.projectile.impact.glowing", "Inflicts Glowing on hit mob"), C_YELLOW, 0u8)
+            }
+        },
+        .Quiver { slots, .. } => {
+            emit_quiver_tooltip(ctx.meta_id, slots, snbt)
+        },
+        .WeaponOil => {
+            let oil: OilState = parse_oil_state(snbt, cfg)
+            emit_oil_bottle_lines(oil, cfg)
+        },
+        .Dynamite => {
+            let secs: str = fmt_num(cfg.fuse_ticks_dynamite.to_f32() / 20.0f32)
+            add_line(fmt_arg(tr("tooltip.spartanweaponry.dynamite.desc", "Explodes %f seconds after throwing"), secs), C_GRAY, 0u8)
+            if cfg.disable_terrain_damage {
+                add_line(tr("tooltip.spartanweaponry.dynamite.no_terrain_damage", "Will not damage terrain even if mob griefing is enabled"), C_GRAY, 0u8)
+            } else {
+                add_line(tr("tooltip.spartanweaponry.dynamite.terrain_damage", "Damages terrain if mob griefing is enabled"), C_GRAY, 0u8)
+            }
+        },
+        .QuiverCompartment => {
+            add_line(tr("tooltip.spartanweaponry.quiver_compartment.upgrade_description", "Quiver Capacity Upgrade"), C_GRAY, 0u8)
+            add_line("§7Applies to: §9Arrow & Bolt Quivers", C_GRAY, 0u8)
+            add_line("§7Ingredients: §9Quiver Brace of the next tier", C_GRAY, 0u8)
+        },
+        .Basic { idx } => {
+            let p: str = basic_item_path(idx)
+            let d: str = tr("tooltip.spartanweaponry.$p.desc", "")
+            if !d.is_empty() {
+                add_line(d, C_GRAY, marrow.TOOLTIP_STYLE_ITALIC)
+            }
+        },
+        .Head { idx } => {
+            let hs: HeadSpec = head_spec(idx)
+            let d: str = tr("tooltip.spartanweaponry.${hs.path}.desc", "")
+            if !d.is_empty() {
+                add_line(d, C_GRAY, marrow.TOOLTIP_STYLE_ITALIC)
+            }
+        },
+    }
+}

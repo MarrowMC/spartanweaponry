@@ -1,0 +1,36 @@
+{
+  "parent": "spartanweaponry:root",
+  "display": {
+    "announce_to_chat": true,
+    "description": {
+      "translate": "advancement.spartanweaponry.craft_club.desc"
+    },
+    "frame": "task",
+    "hidden": false,
+    "icon": {
+      "id": "spartanweaponry:wooden_club"
+    },
+    "show_toast": true,
+    "title": {
+      "translate": "advancement.spartanweaponry.craft_club.title"
+    }
+  },
+  "criteria": {
+    "has_club": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "#spartanweaponry:clubs"
+          }
+        ]
+      }
+    }
+  },
+  "requirements": [
+    [
+      "has_club"
+    ]
+  ],
+  "sends_telemetry_event": false
+}

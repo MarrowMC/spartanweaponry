@@ -1,0 +1,7 @@
+{
+  "parent": "spartanweaponry:item/base/pike",
+  "textures": {
+    "layer0": "spartanweaponry:item/diamond_pike",
+    "layer1": "spartanweaponry:item/coating/pike"
+  }
+}

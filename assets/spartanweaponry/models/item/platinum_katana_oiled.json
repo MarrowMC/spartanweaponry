@@ -1,0 +1,7 @@
+{
+  "parent": "spartanweaponry:item/base/katana",
+  "textures": {
+    "layer0": "spartanweaponry:item/platinum_katana",
+    "layer1": "spartanweaponry:item/coating/katana"
+  }
+}

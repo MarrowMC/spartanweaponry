@@ -1,0 +1,15 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    [
+      "spartanweaponry:zombified_piglin_head",
+      "spartanweaponry:husk_head",
+      "spartanweaponry:drowned_head"
+    ]
+  ],
+  "result": {
+    "id": "minecraft:rotten_flesh",
+    "count": 4
+  }
+}

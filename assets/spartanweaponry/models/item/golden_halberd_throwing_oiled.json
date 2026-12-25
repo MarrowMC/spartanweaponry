@@ -1,0 +1,7 @@
+{
+  "parent": "spartanweaponry:item/base/halberd_throwing",
+  "textures": {
+    "layer0": "spartanweaponry:item/golden_halberd",
+    "layer1": "spartanweaponry:item/coating/halberd"
+  }
+}

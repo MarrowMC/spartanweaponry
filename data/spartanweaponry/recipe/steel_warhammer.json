@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "group": "spartanweaponry:warhammer",
+  "key": {
+    "#": "#c:ingots/steel",
+    "|": "spartanweaponry:handle"
+  },
+  "pattern": [
+    " #",
+    "##",
+    " |"
+  ],
+  "result": {
+    "id": "spartanweaponry:steel_warhammer"
+  }
+}

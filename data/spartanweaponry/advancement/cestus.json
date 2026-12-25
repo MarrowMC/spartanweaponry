@@ -1,0 +1,36 @@
+{
+  "parent": "spartanweaponry:root",
+  "display": {
+    "announce_to_chat": true,
+    "description": {
+      "translate": "advancement.spartanweaponry.craft_cestus.desc"
+    },
+    "frame": "task",
+    "hidden": false,
+    "icon": {
+      "id": "spartanweaponry:cestus"
+    },
+    "show_toast": true,
+    "title": {
+      "translate": "advancement.spartanweaponry.craft_cestus.title"
+    }
+  },
+  "criteria": {
+    "has_cestus": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "#spartanweaponry:cestusae"
+          }
+        ]
+      }
+    }
+  },
+  "requirements": [
+    [
+      "has_cestus"
+    ]
+  ],
+  "sends_telemetry_event": false
+}

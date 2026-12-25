@@ -1,0 +1,16 @@
+{
+  "replace": false,
+  "values": [
+    "spartanweaponry:weaponsmith/4/emerald_diamond_saber",
+    "spartanweaponry:weaponsmith/4/emerald_diamond_rapier",
+    "spartanweaponry:weaponsmith/4/emerald_diamond_greatsword",
+    "spartanweaponry:weaponsmith/4/emerald_diamond_battle_hammer",
+    "spartanweaponry:weaponsmith/4/emerald_diamond_warhammer",
+    "spartanweaponry:weaponsmith/4/emerald_diamond_halberd",
+    "spartanweaponry:weaponsmith/4/emerald_diamond_pike",
+    "spartanweaponry:weaponsmith/4/emerald_diamond_lance",
+    "spartanweaponry:weaponsmith/4/emerald_diamond_battleaxe",
+    "spartanweaponry:weaponsmith/4/emerald_diamond_glaive",
+    "spartanweaponry:weaponsmith/4/emerald_diamond_scythe"
+  ]
+}

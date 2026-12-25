@@ -1,0 +1,7 @@
+{
+  "parent": "spartanweaponry:item/base/scythe_blocking",
+  "textures": {
+    "layer0": "spartanweaponry:item/silver_scythe",
+    "layer1": "spartanweaponry:item/coating/scythe"
+  }
+}

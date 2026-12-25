@@ -1,0 +1,664 @@
+namespace spartanweaponry
+
+// Native Minecraft-style UI built on `kit_vanilla` (`#C6C6C6` light-stone 9-slice
+// bevels, integer-pixel snapped, 0px radius, zero bundled Mojang GUI sheets):
+// - `QuiverScreen` (4/6/9/12 slots, priority-slot pips, ammo-collect toggle, offhand pocket)
+// - `ConfigScreen` (3 beveled tabs, recessed well, chunky toggles/sliders/cycle buttons)
+// - In-game HUD overlays (`HudQuiverAmmo`, `HudOilUses`, `HudLoadState`)
+
+priv const UI_BACKDROP: u32 = 0x0000_0090u32
+priv const UI_INK_DARK: u32 = 0x4040_40FFu32
+priv const UI_WHITE: u32 = 0xFFFF_FFFFu32
+priv const UI_OUTLINE: u32 = 0x1010_14FFu32
+priv const UI_STONE: u32 = 0xC6C6_C6FFu32
+priv const UI_STONE_HI: u32 = 0xFFFF_FFFFu32
+priv const UI_STONE_LO: u32 = 0x5555_55FFu32
+priv const UI_PRIO_GOLD: u32 = 0xFFD0_40FFu32
+priv const UI_PRIO_DARK: u32 = 0x7A5A_08FFu32
+priv const UI_PIP_IDLE: u32 = 0x6E6E_74FFu32
+priv const UI_PIP_HOVER: u32 = 0xFFE8_80FFu32
+priv const UI_GREEN: u32 = 0x44CC_44FFu32
+priv const UI_RED: u32 = 0xCC44_44FFu32
+priv const UI_INVALID_VEIL: u32 = 0x0000_0060u32
+priv const UI_LOCK_VEIL: u32 = 0x261B_0655u32
+priv const UI_LOCK_RIM: u32 = 0xD9A4_3BFFu32
+priv const UI_HUD_BG: u32 = 0x100A_12D8u32
+priv const UI_HUD_BORDER: u32 = 0x3E3A_48FFu32
+priv const UI_LOAD_ORANGE: u32 = 0xFFA0_0088u32
+priv const UI_LOAD_READY: u32 = 0x60FF_FF88u32
+priv const UI_LOAD_DONE: u32 = 0x40C0_4070u32
+
+/// GLFW key codes used for screen close and slot shortcuts.
+pub const KEY_ESCAPE: u32 = 256u32
+/// GLFW key code for `E`.
+pub const KEY_E: u32 = 69u32
+/// GLFW key code for `F`.
+pub const KEY_F: u32 = 70u32
+
+/// Cached `minecraft:item` `xxh64 -> "ns:path"` lookup for `ItemView.id` (JEI/hover interop).
+pub struct ItemIdCache {
+    /// True once loaded from `Data.registry_ids`.
+    pub loaded: bool
+    /// Hash-to-ID map.
+    pub by_hash: Map<u64, str>
+}
+
+/// Creates an empty `ItemIdCache`.
+pub fn item_id_cache_new() -> ItemIdCache {
+    ItemIdCache { loaded: false, by_hash: Map.new<u64, str>() }
+}
+
+/// Lazily populates `cache` from `Data.registry_ids("minecraft:item")`.
+pub fn item_id_cache_refresh(mut cache: ItemIdCache) needs { marrow.Data } {
+    if cache.loaded { return }
+    let rh: u64 = prim.id_hash_full("minecraft:item")
+    let probe: [u8; 0] = []
+    let total: i64 = marrow.Data.registry_ids(rh, mut probe)
+    if total <= 0i64 || total > 4194304i64 { return }
+    let buf: Vec<u8> = Vec.filled<u8>(total.to_u64(), 0u8)
+    let got: i64 = marrow.Data.registry_ids(rh, mut buf.view_of_mut())
+    if got != total { return }
+    let text: str = std.text.from_utf8_slice(buf.view_of()) ?? ""
+    if text.is_empty() { return }
+    cache.by_hash = Map.new<u64, str>()
+    let lines: Vec<str> = text.lines()
+    let i: u64 = 0u64
+    while i < lines.len() {
+        let id: str = lines[i].trim()
+        if !id.is_empty() {
+            let h: u64 = prim.id_hash_full(id)
+            let _ = cache.by_hash.insert(h, move id)
+        }
+        i += 1u64
+    }
+    cache.loaded = cache.by_hash.len() > 0u64
+}
+
+/// Session-only client UI state (NEVER persisted to disk or save blobs).
+pub struct ClientUiState {
+    /// True when `QuiverScreen` is open.
+    pub quiver_open: bool
+    /// True once the host confirmed `gui_screen_id() == SCREEN_ID_QUIVER`.
+    pub quiver_host_seen: bool
+    /// Active server-assigned quiver session ID.
+    pub quiver_session_id: u32
+    /// Mirrored quiver menu state.
+    pub quiver: QuiverMenuState
+    /// True when `ConfigScreen` is open.
+    pub config_open: bool
+    /// True once the host confirmed `gui_screen_id() == SCREEN_ID_CONFIG`.
+    pub config_host_seen: bool
+    /// True when `ConfigScreen` was opened over a parent menu (return to parent on close).
+    pub config_has_parent: bool
+    /// Active config tab (`0` Client & HUD, `1` Traits & Oils, `2` Loot & World).
+    pub config_tab: u32
+    /// Working copy of `SwConfig` while editing.
+    pub config_draft: SwConfig
+    /// Previous frame mouse button mask (for backdrop click edge detection).
+    pub prev_buttons: u32
+    /// Previous frame `F` key state.
+    pub prev_f_down: bool
+    /// Active synced hold-to-use item hash (for `HudLoadState`).
+    pub use_item_hash: u64
+    /// Active synced ticks used.
+    pub use_ticks: u16
+    /// Active synced full load ticks.
+    pub use_full_ticks: u16
+    /// True when synced use is in offhand.
+    pub use_offhand: bool
+    /// Last attached 3D wearable quiver `(item_hash, meta_id)` on local player.
+    pub last_worn_hash: u64
+    /// Last attached 3D wearable quiver `meta_id`.
+    pub last_worn_meta: u32
+    /// Outgoing C2S packets queued during rendering.
+    pub outbox: Vec<C2sPacket>
+}
+
+/// Creates a closed `ClientUiState`.
+pub fn client_ui_new() -> ClientUiState {
+    ClientUiState {
+        quiver_open: false
+        quiver_host_seen: false
+        quiver_session_id: 0u32
+        quiver: quiver_menu_new(0u8, 255u8)
+        config_open: false
+        config_host_seen: false
+        config_has_parent: false
+        config_tab: 0u32
+        config_draft: config_default()
+        prev_buttons: 0u32
+        prev_f_down: false
+        use_item_hash: 0u64
+        use_ticks: 0u16
+        use_full_ticks: 0u16
+        use_offhand: false
+        last_worn_hash: 0u64
+        last_worn_meta: 0u32
+        outbox: Vec.new<C2sPacket>()
+    }
+}
+
+/// Clears all session-only open screens and transient UI flags (prevents ghost screens on reload).
+pub fn client_ui_clear(mut ui: ClientUiState) {
+    ui.quiver_open = false
+    ui.quiver_host_seen = false
+    ui.quiver_session_id = 0u32
+    ui.quiver.carried = qstack_empty()
+    ui.config_open = false
+    ui.config_host_seen = false
+    ui.config_has_parent = false
+    ui.prev_buttons = 0u32
+    ui.prev_f_down = false
+    ui.use_item_hash = 0u64
+    ui.use_ticks = 0u16
+    ui.use_full_ticks = 0u16
+    ui.last_worn_hash = 0u64
+    ui.last_worn_meta = 0u32
+    ui.outbox.clear()
+}
+
+/// Draws a crisp integer-pixel solid rectangle (`0px` corner radius).
+pub fn ui_fill(r: marrow.Rect, rgba: u32) needs { marrow.Ui } {
+    if !(r.w > 0.0f32) || !(r.h > 0.0f32) || (rgba & 0xFFu32) == 0u32 {
+        return
+    }
+    marrow.Ui.surface(r, marrow.SurfaceStyle {
+        mode: marrow.SURF_SOLID_RECT
+        rgba0: rgba
+        rgba1: rgba
+        radius_px: 0u8
+        border_half_px: 0u8
+        uv: (0u16, 0u16, 0u16, 0u16)
+        aux: (0u8, 0u8, 0u8, 0u8)
+        flags: 0u8
+    })
+}
+
+priv fn ui_border1(x: f32, y: f32, w: f32, h: f32, rgba: u32) needs { marrow.Ui } {
+    ui_fill(marrow.rect(x, y, w, 1.0f32), rgba)
+    ui_fill(marrow.rect(x, y + h - 1.0f32, w, 1.0f32), rgba)
+    ui_fill(marrow.rect(x, y, 1.0f32, h), rgba)
+    ui_fill(marrow.rect(x + w - 1.0f32, y, 1.0f32, h), rgba)
+}
+
+priv fn ui_stone_tab(x: f32, y: f32, w: f32, h: f32) needs { marrow.Ui } {
+    ui_fill(marrow.rect(x, y, w, h), UI_OUTLINE)
+    ui_fill(marrow.rect(x + 1.0f32, y + 1.0f32, w - 1.0f32, h - 2.0f32), UI_STONE_HI)
+    ui_fill(marrow.rect(x + 2.0f32, y + 2.0f32, w - 2.0f32, h - 3.0f32), UI_STONE_LO)
+    ui_fill(marrow.rect(x + 2.0f32, y + 2.0f32, w - 2.0f32, h - 4.0f32), UI_STONE)
+}
+
+@budget(max_heap_allocs: 0)
+priv fn in_rect(mx: f32, my: f32, r: marrow.Rect) -> bool {
+    mx >= r.x && my >= r.y && mx < r.x + r.w && my < r.y + r.h
+}
+
+priv fn make_item_view(cache: ItemIdCache, s: QStack) -> marrow.ItemView {
+    if qstack_is_empty(s) {
+        return marrow.ItemView {
+            id: "", nbt_hash: 0u64, count: 0u32, max_damage: 0u32, damage: 0u32,
+            cooldown01: 0.0f32, glint: false, is_fluid: false, key: 0u64,
+        }
+    }
+    let sh: marrow.StackHandle = qstack_to_handle(s)
+    let id: str = cache.by_hash.get_cloned(s.item_hash) ?? ""
+    marrow.ItemView {
+        id: move id
+        nbt_hash: s.meta_id.to_u64()
+        count: s.count
+        max_damage: s.max_damage
+        damage: s.damage
+        cooldown01: 0.0f32
+        glint: false
+        is_fluid: false
+        key: marrow.stack_handle_icon_key(sh)
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn map_slot_action(act: marrow.SlotAction) -> Option<QClickKind> {
+    match act {
+        .PickupAll => .Some(.Left),
+        .PlaceAll => .Some(.Left),
+        .PickupHalf => .Some(.Right),
+        .PlaceOne => .Some(.Right),
+        .QuickMove => .Some(.ShiftClick),
+        .PickupAllMatching => .Some(.PickupAllMatching),
+        .HotbarSwap { bar_slot } => if bar_slot <= 8u8 { .Some(.HotbarSwap { bar: bar_slot }) } else { .None },
+        .Drop { full_stack } => if full_stack { .Some(.DropAll) } else { .Some(.DropOne) },
+        _ => .None,
+    }
+}
+
+/// Renders one frame of `QuiverScreen` (4/6/9/12 slots) and pushes `C2sPacket`s into `ui.outbox`.
+pub fn render_quiver_screen(
+    mut ui: ClientUiState,
+    cat: Catalog,
+    cache: ItemIdCache,
+) needs { marrow.Ui, marrow.Input, marrow.WorldRead, marrow.Assets } {
+    let (vp_w, vp_h): (f32, f32) = marrow.Ui.viewport()
+    if !(vp_w > 0.0f32) || !(vp_h > 0.0f32) { return }
+    let (mx, my): (f32, f32) = marrow.Input.mouse_pos()
+    let buttons: u32 = marrow.Input.mouse_buttons()
+    let lmb_edge: bool = (buttons & 1u32) != 0u32 && (ui.prev_buttons & 1u32) == 0u32
+    let rmb_edge: bool = (buttons & 2u32) != 0u32 && (ui.prev_buttons & 2u32) == 0u32
+    ui.prev_buttons = buttons
+
+    let th: kit_vanilla.VanillaTheme = kit_vanilla.VanillaTheme.light()
+    ui_fill(marrow.rect(0.0f32, 0.0f32, vp_w, vp_h), UI_BACKDROP)
+    marrow.Ui.capture_mouse()
+
+    let cap: u8 = ui.quiver.capacity
+    let is_huge: bool = cap == 12u8
+    let y_off: i32 = if is_huge { 18i32 } else { 0i32 }
+    let pw: i32 = 176i32
+    let ph: i32 = 136i32 + y_off
+    let px: i32 = (std.f32.floor(vp_w).to_i32() - pw) / 2i32
+    let py: i32 = (std.f32.floor(vp_h).to_i32() - ph) / 2i32
+    let panel_r: marrow.Rect = marrow.rect(px.to_f32(), py.to_f32(), pw.to_f32(), ph.to_f32())
+
+    // Protruding left tabs: Ammo Collect toggle + Offhand pocket (both publish JEI exclusion rects).
+    let col_tab_r: marrow.Rect = marrow.rect((px - 22i32).to_f32(), (py + 17i32).to_f32(), 23.0f32, 22.0f32)
+    let oh_tab_r: marrow.Rect = marrow.rect((px - 23i32).to_f32(), (py + ph - 28i32).to_f32(), 24.0f32, 24.0f32)
+    marrow.Ui.r#region("sw.quiver.panel", panel_r, true)
+    marrow.Ui.r#region("sw.quiver.collect_tab", col_tab_r, true)
+    marrow.Ui.r#region("sw.quiver.offhand_tab", oh_tab_r, true)
+
+    ui_stone_tab(col_tab_r.x, col_tab_r.y, col_tab_r.w, col_tab_r.h)
+    ui_stone_tab(oh_tab_r.x, oh_tab_r.y, oh_tab_r.w, oh_tab_r.h)
+    kit_vanilla.container_panel_sdk(th, "sw.quiver.bg", "", panel_r)
+
+    // Centered quiver title & left-aligned "Inventory" label (flat dark ink on light stone).
+    let qs: QuiverSpec = quiver_spec(ui.quiver.quiver_idx)
+    let title: str = tr("item.spartanweaponry.${qs.path}", qs.fallback_name)
+    let tw: f32 = marrow.Ui.measure_text(title, 0u8, 1.0f32, 0u8)
+    let tx: f32 = std.f32.floor(px.to_f32() + (pw.to_f32() - tw) * 0.5f32)
+    kit_vanilla.mc_label_styled_sdk("sw.quiver.title", title, tx, (py + 6i32).to_f32(), 1.0f32, UI_INK_DARK, false)
+    let inv_lbl: str = tr("container.inventory", "Inventory")
+    kit_vanilla.mc_label_styled_sdk("sw.quiver.inv_lbl", inv_lbl, (px + 8i32).to_f32(), (py + 42i32 + y_off).to_f32(), 1.0f32, UI_INK_DARK, false)
+
+    // Ammo Collect toggle button inside protruding left tab.
+    let col_btn_r: marrow.Rect = marrow.rect((px - 19i32).to_f32(), (py + 20i32).to_f32(), 16.0f32, 16.0f32)
+    let col_on: bool = ui.quiver.meta.ammo_collect
+    let col_lbl: str = if col_on { "A" } else { "-" }
+    if kit_vanilla.mc_button_sdk(th, "sw.quiver.collect_btn", col_lbl, true, col_btn_r) {
+        ui.outbox.push(.QuiverSetCollect { session_id: ui.quiver_session_id, enabled: !col_on })
+    }
+    // Crisp 4x4 status LED in bottom-right of button.
+    ui_fill(marrow.rect(col_btn_r.x + 11.0f32, col_btn_r.y + 11.0f32, 4.0f32, 4.0f32), UI_OUTLINE)
+    ui_fill(marrow.rect(col_btn_r.x + 12.0f32, col_btn_r.y + 12.0f32, 2.0f32, 2.0f32), if col_on { UI_GREEN } else { UI_RED })
+    let hover_collect: bool = in_rect(mx, my, col_btn_r)
+
+    let carrying: bool = !qstack_is_empty(ui.quiver.carried)
+    let car_ok: bool = !carrying || catalog_is_ammo_fast(cat, ui.quiver.carried.item_hash, ui.quiver.is_bolt)
+
+    // Quiver slot layout matching upstream `QuiverBaseMenu.addQuiverSlots`.
+    let cols: i32 = if cap == 4u8 { 4i32 } else if cap == 9u8 { 9i32 } else { 6i32 }
+    let start_x: i32 = if cap == 4u8 { 52i32 } else if cap == 9u8 { 7i32 } else { 34i32 }
+
+    let hov_has: bool = false
+    let hov_area: u8 = 0u8
+    let hov_slot: u8 = 0u8
+    let hov_stack: QStack = qstack_empty()
+    let hov_locked: bool = false
+    let hov_prio_pip: bool = false
+
+    let qi: u64 = 0u64
+    while qi < cap.to_u64() && qi < QUIVER_MAX_SLOTS {
+        let c: i32 = qi.to_i32() % cols
+        let r: i32 = qi.to_i32() / cols
+        let sx: f32 = (px + start_x + c * 18i32).to_f32()
+        let sy: f32 = (py + 19i32 + r * 18i32).to_f32()
+        let sr: marrow.Rect = marrow.rect(sx, sy, 18.0f32, 18.0f32)
+        let pip_r: marrow.Rect = marrow.rect(sx, sy, 6.0f32, 6.0f32)
+        let on_pip: bool = in_rect(mx, my, pip_r)
+        let st: QStack = ui.quiver.quiver[qi]
+        let iv: marrow.ItemView = make_item_view(cache, st)
+        let sid: str = "sw.q.$qi"
+        let act: marrow.SlotAction = kit_vanilla.mc_slot_sdk(th, sid, iv, 0u8, sr)
+        if carrying && !car_ok {
+            ui_fill(marrow.rect(sx + 1.0f32, sy + 1.0f32, 16.0f32, 16.0f32), UI_INVALID_VEIL)
+        }
+        let is_prio: bool = qi == ui.quiver.meta.priority_slot.to_u64()
+        if is_prio {
+            ui_border1(sx, sy, 18.0f32, 18.0f32, UI_PRIO_GOLD)
+        }
+        // 6x6 top-left priority-slot pip button.
+        let pip_col: u32 = if on_pip { UI_PIP_HOVER } else if is_prio { UI_PRIO_GOLD } else { UI_PIP_IDLE }
+        ui_fill(pip_r, if is_prio { UI_PRIO_DARK } else { UI_OUTLINE })
+        ui_fill(marrow.rect(sx + 1.0f32, sy + 1.0f32, 4.0f32, 4.0f32), pip_col)
+
+        if on_pip {
+            hov_prio_pip = true
+            if lmb_edge {
+                ui.outbox.push(.QuiverSetPriority { session_id: ui.quiver_session_id, slot: qi.to_u8() })
+            }
+        } else if map_slot_action(act) is .Some(ck) {
+            ui.outbox.push(.QuiverClick { session_id: ui.quiver_session_id, area: QAREA_QUIVER, slot: qi.to_u8(), kind: ck })
+        }
+        if in_rect(mx, my, sr) {
+            hov_has = true
+            hov_area = QAREA_QUIVER
+            hov_slot = qi.to_u8()
+            hov_stack = st
+            hov_locked = false
+        }
+        qi += 1u64
+    }
+
+    // Player 3x9 main inventory (9..35) + 1x9 hotbar (0..8).
+    let pi: u64 = 0u64
+    while pi < 36u64 {
+        let sx: f32 = if pi < 9u64 {
+            (px + 7i32 + pi.to_i32() * 18i32).to_f32()
+        } else {
+            (px + 7i32 + ((pi - 9u64).to_i32() % 9i32) * 18i32).to_f32()
+        }
+        let sy: f32 = if pi < 9u64 {
+            (py + 111i32 + y_off).to_f32()
+        } else {
+            (py + 53i32 + y_off + ((pi - 9u64).to_i32() / 9i32) * 18i32).to_f32()
+        }
+        let sr: marrow.Rect = marrow.rect(sx, sy, 18.0f32, 18.0f32)
+        let locked: bool = pi == ui.quiver.locked_player_idx.to_u64()
+        let sflags: u8 = if locked {
+            marrow.SLOT_FLAG_PLAYER_INV | marrow.SLOT_FLAG_READ_ONLY | marrow.SLOT_FLAG_IGNORED
+        } else {
+            marrow.SLOT_FLAG_PLAYER_INV
+        }
+        let st: QStack = ui.quiver.player[pi]
+        let iv: marrow.ItemView = make_item_view(cache, st)
+        let sid: str = "sw.p.$pi"
+        let act: marrow.SlotAction = kit_vanilla.mc_slot_sdk(th, sid, iv, sflags, sr)
+        if locked {
+            ui_fill(marrow.rect(sx + 1.0f32, sy + 1.0f32, 16.0f32, 16.0f32), UI_LOCK_VEIL)
+            ui_border1(sx + 1.0f32, sy + 1.0f32, 16.0f32, 16.0f32, UI_LOCK_RIM)
+        } else if map_slot_action(act) is .Some(ck) {
+            ui.outbox.push(.QuiverClick { session_id: ui.quiver_session_id, area: QAREA_PLAYER, slot: pi.to_u8(), kind: ck })
+        }
+        if in_rect(mx, my, sr) {
+            hov_has = true
+            hov_area = QAREA_PLAYER
+            hov_slot = pi.to_u8()
+            hov_stack = st
+            hov_locked = locked
+        }
+        pi += 1u64
+    }
+
+    // Offhand slot (index 36 -> MC slot 40).
+    let oh_r: marrow.Rect = marrow.rect(oh_tab_r.x + 3.0f32, oh_tab_r.y + 3.0f32, 18.0f32, 18.0f32)
+    let oh_locked: bool = ui.quiver.locked_player_idx.to_u64() == QPLAYER_OFFHAND
+    let oh_flags: u8 = if oh_locked {
+        marrow.SLOT_FLAG_PLAYER_INV | marrow.SLOT_FLAG_READ_ONLY | marrow.SLOT_FLAG_IGNORED
+    } else {
+        marrow.SLOT_FLAG_PLAYER_INV
+    }
+    let oh_st: QStack = ui.quiver.player[QPLAYER_OFFHAND]
+    let oh_act: marrow.SlotAction = kit_vanilla.mc_slot_sdk(th, "sw.p.oh", make_item_view(cache, oh_st), oh_flags, oh_r)
+    if oh_locked {
+        ui_fill(marrow.rect(oh_r.x + 1.0f32, oh_r.y + 1.0f32, 16.0f32, 16.0f32), UI_LOCK_VEIL)
+        ui_border1(oh_r.x + 1.0f32, oh_r.y + 1.0f32, 16.0f32, 16.0f32, UI_LOCK_RIM)
+    } else if map_slot_action(oh_act) is .Some(ck) {
+        ui.outbox.push(.QuiverClick { session_id: ui.quiver_session_id, area: QAREA_PLAYER, slot: QPLAYER_OFFHAND.to_u8(), kind: ck })
+    }
+    if in_rect(mx, my, oh_r) {
+        hov_has = true
+        hov_area = QAREA_PLAYER
+        hov_slot = QPLAYER_OFFHAND.to_u8()
+        hov_stack = oh_st
+        hov_locked = oh_locked
+    }
+
+    // `F` offhand swap shortcut on hovered unlocked slot.
+    let f_down: bool = marrow.Input.key_down(KEY_F) || marrow.Input.key_just_pressed(KEY_F)
+    let f_edge: bool = f_down && !ui.prev_f_down
+    ui.prev_f_down = f_down
+    if f_edge && hov_has && !hov_locked {
+        ui.outbox.push(.QuiverClick { session_id: ui.quiver_session_id, area: hov_area, slot: hov_slot, kind: .OffhandSwap })
+    }
+
+    // Backdrop click drops carried stack (never clicks through to 3D world).
+    let inside_any: bool = in_rect(mx, my, panel_r) || in_rect(mx, my, col_tab_r) || in_rect(mx, my, oh_tab_r)
+    if carrying && !inside_any {
+        if lmb_edge {
+            ui.outbox.push(.QuiverDropCarried { session_id: ui.quiver_session_id, full_stack: true })
+        } else if rmb_edge {
+            ui.outbox.push(.QuiverDropCarried { session_id: ui.quiver_session_id, full_stack: false })
+        }
+    }
+
+    // Carried cursor item (Drag layer).
+    if carrying {
+        marrow.Ui.push_layer(.Drag)
+        let civ: marrow.ItemView = make_item_view(cache, ui.quiver.carried)
+        marrow.Ui.item("sw.quiver.carried", civ, marrow.rect(std.f32.floor(mx) - 8.0f32, std.f32.floor(my) - 8.0f32, 16.0f32, 16.0f32))
+        marrow.Ui.pop_layer()
+    } else if hover_collect {
+        let lbl: str = if col_on {
+            tr("gui.spartanweaponry.ammo_collect_enabled", "Ammo Collection Enabled")
+        } else {
+            tr("gui.spartanweaponry.ammo_collect_disabled", "Ammo Collection Disabled")
+        }
+        let empty_l: [str; 0] = []
+        kit_vanilla.mc_tooltip_sdk("sw.tt.col", lbl, empty_l)
+    } else if hov_prio_pip {
+        let lbl: str = tr("gui.spartanweaponry.set_priority_slot", "Set Priority Slot / Swap Ammo")
+        let empty_l: [str; 0] = []
+        kit_vanilla.mc_tooltip_sdk("sw.tt.prio", "[$lbl]", empty_l)
+    } else if hov_has && !qstack_is_empty(hov_stack) {
+        let extra: Vec<str> = Vec.new<str>()
+        if hov_locked {
+            extra.push("§eOpen quiver (locked)")
+        }
+        let _ = kit_vanilla.mc_item_tooltip_sdk("sw.tt.item", hov_stack.item_hash, hov_stack.meta_id, extra.view_of(), "")
+    } else if hov_has && hov_area == QAREA_PLAYER && hov_slot.to_u64() == QPLAYER_OFFHAND {
+        let empty_l: [str; 0] = []
+        kit_vanilla.mc_tooltip_sdk("sw.tt.oh", tr("gui.spartanweaponry.quiver.offhand", "Offhand"), empty_l)
+    }
+}
+
+/// Renders one frame of `ConfigScreen`. Returns `true` when the user clicked `Done` (save & close).
+pub fn render_config_screen(mut ui: ClientUiState) -> bool needs { marrow.Ui, marrow.Assets } {
+    let (vp_w, vp_h): (f32, f32) = marrow.Ui.viewport()
+    if !(vp_w > 0.0f32) || !(vp_h > 0.0f32) { return false }
+    let th: kit_vanilla.VanillaTheme = kit_vanilla.VanillaTheme.light()
+    ui_fill(marrow.rect(0.0f32, 0.0f32, vp_w, vp_h), UI_BACKDROP)
+    marrow.Ui.capture_mouse()
+
+    let pw: i32 = 280i32
+    let ph: i32 = 212i32
+    let px: i32 = (std.f32.floor(vp_w).to_i32() - pw) / 2i32
+    let py: i32 = (std.f32.floor(vp_h).to_i32() - ph) / 2i32
+    let panel_r: marrow.Rect = marrow.rect(px.to_f32(), py.to_f32(), pw.to_f32(), ph.to_f32())
+    marrow.Ui.r#region("sw.cfg.panel", panel_r, true)
+    kit_vanilla.container_panel_sdk(th, "sw.cfg.bg", "", panel_r)
+
+    let title: str = tr("gui.spartanweaponry.config.title", "Spartan Weaponry Config")
+    let tw: f32 = marrow.Ui.measure_text(title, 0u8, 1.0f32, 0u8)
+    kit_vanilla.mc_label_styled_sdk("sw.cfg.title", title, std.f32.floor(px.to_f32() + (pw.to_f32() - tw) * 0.5f32), (py + 7i32).to_f32(), 1.0f32, UI_INK_DARK, false)
+
+    let tabs: [str; 3] = ["Client & HUD", "Traits & Oils", "Loot & World"]
+    let tab_r: marrow.Rect = marrow.rect((px + 8i32).to_f32(), (py + 20i32).to_f32(), (pw - 16i32).to_f32(), 20.0f32)
+    ui.config_tab = kit_vanilla.mc_tabs_sdk(th, "sw.cfg.tab", tabs, ui.config_tab, tab_r)
+
+    let well_r: marrow.Rect = marrow.rect((px + 8i32).to_f32(), (py + 42i32).to_f32(), (pw - 16i32).to_f32(), 136.0f32)
+    let inner: marrow.Rect = kit_vanilla.mc_list_well_sdk(th, "sw.cfg.well", well_r)
+    let rx: f32 = inner.x + 4.0f32
+    let rw: f32 = inner.w - 8.0f32
+    let ry: f32 = inner.y + 4.0f32
+    let c: SwConfig = ui.config_draft
+
+    if ui.config_tab == 0u32 {
+        c.show_quiver_hud = kit_vanilla.mc_toggle_sdk(th, "sw.cfg.qhud", "Quiver Ammo HUD", c.show_quiver_hud, marrow.rect(rx, ry, rw, 19.0f32))
+        c.show_oil_hud = kit_vanilla.mc_toggle_sdk(th, "sw.cfg.ohud", "Oil Uses HUD", c.show_oil_hud, marrow.rect(rx, ry + 21.0f32, rw, 19.0f32))
+        c.force_disable_uncraftable_tooltips = kit_vanilla.mc_toggle_sdk(th, "sw.cfg.uncr", "Hide Uncraftable Warning", c.force_disable_uncraftable_tooltips, marrow.rect(rx, ry + 42.0f32, rw, 19.0f32))
+        let aligns: [str; 9] = ["Top Left", "Top Ctr", "Top Right", "Mid Left", "Center", "Mid Right", "Bot Left", "Bot Ctr", "Bot Right"]
+        let qa: u32 = kit_vanilla.mc_cycle_button_sdk(th, "sw.cfg.qal", "Quiver Anchor", aligns, c.quiver_hud_align.to_u32(), marrow.rect(rx, ry + 63.0f32, rw, 19.0f32))
+        c.quiver_hud_align = (qa % 9u32).to_u8()
+        let qox: f32 = kit_vanilla.mc_slider_sdk(th, "sw.cfg.qox", "Quiver X Offset", c.quiver_hud_offset_x.to_f32(), -300.0f32, 300.0f32, 2.0f32, marrow.rect(rx, ry + 84.0f32, rw, 19.0f32))
+        c.quiver_hud_offset_x = std.f32.floor(qox + 0.5f32).to_i32()
+        let oox: f32 = kit_vanilla.mc_slider_sdk(th, "sw.cfg.oox", "Oil X Offset", c.oil_hud_offset_x.to_f32(), -300.0f32, 300.0f32, 2.0f32, marrow.rect(rx, ry + 105.0f32, rw, 19.0f32))
+        c.oil_hud_offset_x = std.f32.floor(oox + 0.5f32).to_i32()
+    } else if ui.config_tab == 1u32 {
+        c.backstab_mult = kit_vanilla.mc_slider_sdk(th, "sw.cfg.bs", "Backstab Mult", c.backstab_mult, 1.0f32, 6.0f32, 0.25f32, marrow.rect(rx, ry, rw, 19.0f32))
+        c.chest_mult = kit_vanilla.mc_slider_sdk(th, "sw.cfg.ch", "Chest Bonus Mult", c.chest_mult, 1.0f32, 5.0f32, 0.25f32, marrow.rect(rx, ry + 21.0f32, rw, 19.0f32))
+        c.damage_absorb_factor = kit_vanilla.mc_slider_sdk(th, "sw.cfg.da", "Damage Absorb", c.damage_absorb_factor, 0.0f32, 0.75f32, 0.05f32, marrow.rect(rx, ry + 42.0f32, rw, 19.0f32))
+        let oun: f32 = kit_vanilla.mc_slider_sdk(th, "sw.cfg.oun", "Oil Uses (Normal)", c.oil_uses_normal.to_f32(), 5.0f32, 100.0f32, 5.0f32, marrow.rect(rx, ry + 63.0f32, rw, 19.0f32))
+        c.oil_uses_normal = std.f32.floor(oun + 0.5f32).to_i32()
+        c.decapitate_pct = kit_vanilla.mc_slider_sdk(th, "sw.cfg.dec", "Decapitate %", c.decapitate_pct, 0.0f32, 100.0f32, 5.0f32, marrow.rect(rx, ry + 84.0f32, rw, 19.0f32))
+        c.check_armor_value = kit_vanilla.mc_toggle_sdk(th, "sw.cfg.cav", "Check Armor Value", c.check_armor_value, marrow.rect(rx, ry + 105.0f32, rw, 19.0f32))
+    } else {
+        c.loot_village_weaponsmith = kit_vanilla.mc_toggle_sdk(th, "sw.cfg.lws", "Weaponsmith Chest Loot", c.loot_village_weaponsmith, marrow.rect(rx, ry, rw, 19.0f32))
+        c.loot_village_fletcher = kit_vanilla.mc_toggle_sdk(th, "sw.cfg.lfl", "Fletcher Chest Loot", c.loot_village_fletcher, marrow.rect(rx, ry + 21.0f32, rw, 19.0f32))
+        c.loot_end_city = kit_vanilla.mc_toggle_sdk(th, "sw.cfg.lec", "End City Chest Loot", c.loot_end_city, marrow.rect(rx, ry + 42.0f32, rw, 19.0f32))
+        c.disable_new_head_drops = kit_vanilla.mc_toggle_sdk(th, "sw.cfg.dhd", "Disable Head Drops", c.disable_new_head_drops, marrow.rect(rx, ry + 63.0f32, rw, 19.0f32))
+        c.disable_oil_recipes = kit_vanilla.mc_toggle_sdk(th, "sw.cfg.dor", "Disable Oil Recipes", c.disable_oil_recipes, marrow.rect(rx, ry + 84.0f32, rw, 19.0f32))
+        c.disable_terrain_damage = kit_vanilla.mc_toggle_sdk(th, "sw.cfg.dtd", "Disable Blast Terrain Dmg", c.disable_terrain_damage, marrow.rect(rx, ry + 105.0f32, rw, 19.0f32))
+    }
+    ui.config_draft = config_sanitize(c)
+
+    let btn_y: f32 = (py + ph - 27i32).to_f32()
+    if kit_vanilla.mc_button_sdk(th, "sw.cfg.reset", tr("gui.spartanweaponry.config.reset", "Reset"), true, marrow.rect((px + 8i32).to_f32(), btn_y, 128.0f32, 20.0f32)) {
+        ui.config_draft = config_default()
+    }
+    kit_vanilla.mc_button_sdk(th, "sw.cfg.done", tr("gui.spartanweaponry.config.done", "Done"), true, marrow.rect((px + 144i32).to_f32(), btn_y, 128.0f32, 20.0f32))
+}
+
+priv fn count_quiver_container_ammo(meta_id: u32, cap: u8) -> u32 needs { marrow.WorldRead } {
+    if meta_id == 0u32 || meta_id == META_INVALID { return 0u32 }
+    let empty_cs: marrow.ContainerSlot = marrow.ContainerSlot {
+        slot: 0u16, flags: 0u16, count: 0u32, item_hash: 0u64, meta_id: 0u32, damage: 0u32, max_damage: 0u32, pad0: 0u32,
+    }
+    let buf: [marrow.ContainerSlot; 12] = [empty_cs; 12]
+    let n: u32 = marrow.WorldRead.item_container_slots(meta_id, 0u32, mut buf)
+    let total: u32 = 0u32
+    let i: u64 = 0u64
+    while i < n.to_u64() && i < 12u64 {
+        if buf[i].slot.to_u64() < cap.to_u64() && buf[i].item_hash != 0u64 {
+            total += buf[i].count
+        }
+        i += 1u64
+    }
+    total
+}
+
+/// Renders `HudQuiverAmmo`, `HudOilUses`, and `HudLoadState` when in-game with no GUI open.
+pub fn render_ingame_hud(
+    ui: ClientUiState,
+    cat: Catalog,
+    cfg: SwConfig,
+    cache: ItemIdCache,
+    local_pid: u32,
+) needs { marrow.Core, marrow.Ui, marrow.WorldRead } {
+    if local_pid == 0u32 { return }
+    let (vp_wf, vp_hf): (f32, f32) = marrow.Ui.viewport()
+    if !(vp_wf > 0.0f32) || !(vp_hf > 0.0f32) { return }
+    let vp_w: i32 = std.f32.floor(vp_wf).to_i32()
+    let vp_h: i32 = std.f32.floor(vp_hf).to_i32()
+
+    let sel: u32 = marrow.WorldRead.player_selected_slot(local_pid.to_u64())
+    let sel_slot: u16 = if sel <= 8u32 { sel.to_u16() } else { 0u16 }
+    let main_h: marrow.StackHandle = marrow.WorldRead.player_slot_get(local_pid, sel_slot)
+    let off_h: marrow.StackHandle = marrow.WorldRead.player_slot_get(local_pid, SLOT_OFFHAND)
+    let main_hash: u64 = if marrow.stack_handle_is_empty(main_h) { 0u64 } else { main_h.key.bits }
+    let main_meta: u32 = (main_h.aux_val & 0xFFFF_FFFFu64).to_u32()
+
+    // 1. HudQuiverAmmo (sharp translucent plate, quiver icon + total ammo count).
+    if cfg.show_quiver_hud {
+        let want: u8 = catalog_ranged_ammo_kind(cat, main_hash)
+        let found_hash: u64 = 0u64
+        let found_meta: u32 = 0u32
+        let found_cap: u8 = 0u8
+        let pass: u8 = 0u8
+        while pass < 2u8 && found_hash == 0u64 {
+            let wk: u8 = if pass == 0u8 { want } else { 0u8 }
+            if pass == 0u8 && wk == 0u8 { pass += 1u8; continue }
+            if marrow.WorldRead.player_uuid(local_pid) is .Some((uhi, ulo)) {
+                if acc_find_quiver(cat, uhi, ulo, wk) is .Some(ae) {
+                    if catalog_lookup(cat, ae.item_hash) is .Some(.Quiver { slots, .. }) {
+                        found_hash = ae.item_hash
+                        found_meta = ae.meta_id
+                        found_cap = slots
+                    }
+                }
+            }
+            let s: u16 = 0u16
+            while s < 9u16 && found_hash == 0u64 {
+                let sh: marrow.StackHandle = marrow.WorldRead.player_slot_get(local_pid, s)
+                if !marrow.stack_handle_is_empty(sh) {
+                    if catalog_lookup(cat, sh.key.bits) is .Some(.Quiver { slots, is_bolt, .. }) {
+                        if wk == 0u8 || (wk == 1u8 && !is_bolt) || (wk == 2u8 && is_bolt) {
+                            found_hash = sh.key.bits
+                            found_meta = (sh.aux_val & 0xFFFF_FFFFu64).to_u32()
+                            found_cap = slots
+                        }
+                    }
+                }
+                s += 1u16
+            }
+            pass += 1u8
+        }
+        if found_hash != 0u64 {
+            let total: u32 = count_quiver_container_ammo(found_meta, found_cap)
+            let txt: str = "$total"
+            let tw: i32 = std.f32.floor(marrow.Ui.measure_text(txt, 0u8, 1.0f32, 0u8) + 0.9f32).to_i32()
+            let bw: i32 = 24i32 + tw + 4i32
+            let bh: i32 = 22i32
+            let (hx, hy): (i32, i32) = align_hud_pos(cfg.quiver_hud_align, cfg.quiver_hud_offset_x, cfg.quiver_hud_offset_y, bw, bh, vp_w, vp_h)
+            let hr: marrow.Rect = marrow.rect(hx.to_f32(), hy.to_f32(), bw.to_f32(), bh.to_f32())
+            marrow.Ui.r#region("sw.hud.quiver", hr, true)
+            ui_fill(hr, UI_HUD_BG)
+            ui_border1(hr.x, hr.y, hr.w, hr.h, UI_HUD_BORDER)
+            let qiv: marrow.ItemView = make_item_view(cache, QStack { item_hash: found_hash, meta_id: found_meta, count: 1u32, max_stack: 1u16, damage: 0u32, max_damage: 0u32 })
+            marrow.Ui.item("sw.hud.qicon", qiv, marrow.rect(hr.x + 3.0f32, hr.y + 3.0f32, 16.0f32, 16.0f32))
+            kit_vanilla.mc_label_styled_sdk("sw.hud.qtxt", txt, hr.x + 22.0f32, hr.y + 7.0f32, 1.0f32, UI_WHITE, true)
+        }
+    }
+
+    // 2. HudOilUses (sharp translucent plate, oil icon + tint pip + uses/max).
+    if cfg.show_oil_hud && catalog_is_oilable(cat, main_hash) && main_meta != 0u32 {
+        let snbt: str = read_custom_data_snbt(main_hash, main_meta)
+        let oil: OilState = parse_oil_state(snbt, cfg)
+        if oil_state_is_active(oil) {
+            let txt: str = "${oil.uses}/${oil.max_uses}"
+            let tw: i32 = std.f32.floor(marrow.Ui.measure_text(txt, 0u8, 1.0f32, 0u8) + 0.9f32).to_i32()
+            let bw: i32 = 24i32 + tw + 4i32
+            let bh: i32 = 22i32
+            let (hx, hy): (i32, i32) = align_hud_pos(cfg.oil_hud_align, cfg.oil_hud_offset_x, cfg.oil_hud_offset_y, bw, bh, vp_w, vp_h)
+            let hr: marrow.Rect = marrow.rect(hx.to_f32(), hy.to_f32(), bw.to_f32(), bh.to_f32())
+            marrow.Ui.r#region("sw.hud.oil", hr, true)
+            ui_fill(hr, UI_HUD_BG)
+            ui_border1(hr.x, hr.y, hr.w, hr.h, UI_HUD_BORDER)
+            let oiv: marrow.ItemView = make_item_view(cache, QStack { item_hash: cat.h_weapon_oil, meta_id: 0u32, count: 1u32, max_stack: 6u16, damage: 0u32, max_damage: 0u32 })
+            marrow.Ui.item("sw.hud.oicon", oiv, marrow.rect(hr.x + 3.0f32, hr.y + 3.0f32, 16.0f32, 16.0f32))
+            let swatch: u32 = (oil_state_rgb(oil) << 8u32) | 0xFFu32
+            ui_fill(marrow.rect(hr.x + 14.0f32, hr.y + 14.0f32, 5.0f32, 5.0f32), UI_OUTLINE)
+            ui_fill(marrow.rect(hr.x + 15.0f32, hr.y + 15.0f32, 3.0f32, 3.0f32), swatch)
+            kit_vanilla.mc_label_styled_sdk("sw.hud.otxt", txt, hr.x + 22.0f32, hr.y + 7.0f32, 1.0f32, UI_WHITE, true)
+        }
+    }
+
+    // 3. HudLoadState (heavy crossbow hotbar/offhand load-progress highlight).
+    let off_hash: u64 = if marrow.stack_handle_is_empty(off_h) { 0u64 } else { off_h.key.bits }
+    let off_meta: u32 = (off_h.aux_val & 0xFFFF_FFFFu64).to_u32()
+    let main_is_xb: bool = catalog_ranged_ammo_kind(cat, main_hash) == 2u8
+    let off_is_xb: bool = !main_is_xb && catalog_ranged_ammo_kind(cat, off_hash) == 2u8
+    if main_is_xb || off_is_xb {
+        let xh: u64 = if main_is_xb { main_hash } else { off_hash }
+        let xm_id: u32 = if main_is_xb { main_meta } else { off_meta }
+        let xm: CrossbowMeta = parse_crossbow_meta(read_custom_data_snbt(xh, xm_id))
+        let pos_x: i32 = if off_is_xb { vp_w / 2i32 - 117i32 } else { vp_w / 2i32 - 88i32 + sel_slot.to_i32() * 20i32 }
+        if xm.charged {
+            ui_fill(marrow.rect(pos_x.to_f32(), (vp_h - 19i32).to_f32(), 16.0f32, 16.0f32), UI_LOAD_DONE)
+        } else if ui.use_item_hash == xh && ui.use_full_ticks > 0u16 && ui.use_ticks > 0u16 {
+            let p0: f32 = ui.use_ticks.to_f32() / ui.use_full_ticks.to_f32()
+            let prog: f32 = if p0 > 1.0f32 { 1.0f32 } else { p0 }
+            let fh: i32 = std.f32.floor(16.0f32 * prog).to_i32()
+            let col: u32 = if prog >= 1.0f32 { UI_LOAD_READY } else { UI_LOAD_ORANGE }
+            if fh > 0i32 {
+                ui_fill(marrow.rect(pos_x.to_f32(), (vp_h - 3i32 - fh).to_f32(), 16.0f32, fh.to_f32()), col)
+            }
+        }
+    }
+}

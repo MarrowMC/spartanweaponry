@@ -1,0 +1,352 @@
+namespace spartanweaponry
+
+// `marrow.SimHost` integration tests covering lifecycle, no-ghost-screen reload,
+// command permissions, stick->simple_handle conversion, `on_item_action` sub-event
+// guards, `on_loot_modify` chest injection & decapitate, `on_combat_damage`
+// parrying dagger block, `on_craft_eval`, and spoofed `NetC2s` / death refund.
+
+priv fn sim_alive_vitals(mode: u8) -> marrow.PlayerVitals {
+    let v: marrow.PlayerVitals = marrow.player_vitals_empty()
+    v.health = 20.0f32
+    v.max_health = 20.0f32
+    v.game_mode = mode
+    v
+}
+
+priv fn sim_stack(id: str, count: u32, meta_id: u32) -> marrow.StackHandle {
+    marrow.StackHandle {
+        key: resource.key_from_bits(prim.id_hash_full(id))
+        amount: count.to_i64()
+        aux_val: meta_id.to_u64()
+    }
+}
+
+test "sim_lifecycle_config_reload_and_no_ghost_screen" {
+    let sim = marrow.sim_new()
+    provide { marrow.SimHost(sim) } {
+        on_init()
+        let _ = marrow.sim_add_player(sim, 1u32, 0i32, marrow.Vec3d { x: 0.0f64, y: 64.0f64, z: 0.0f64 })
+        marrow.sim_set_player_vitals(sim, 1u32, .Some(sim_alive_vitals(marrow.GAME_MODE_SURVIVAL)))
+
+        // Open config via `/swconfig` client command.
+        marrow.sim_set_command_text(sim, "/swconfig")
+        marrow.sim_set_event_context(sim, marrow.EventContext { player_id: 1u32, ..marrow.event_context_empty() })
+        on_client_command()
+        assert marrow.sim_event_cancelled(sim)
+
+        // Persist a custom config and verify `on_world_load` clears open UI (no ghost screen).
+        let cfg: SwConfig = config_default()
+        cfg.oil_uses_normal = 35i32
+        assert config_save(prim.id_hash_full(SAVE_KEY_CONFIG_NAME), cfg)
+        on_world_load()
+        if claim_state() is .Some(lease) {
+            let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+            assert !sl[0u64].ui.config_open
+            assert !sl[0u64].ui.quiver_open
+            assert sl[0u64].cfg.oil_uses_normal == 35i32
+            release_state(move lease)
+        } else {
+            assert false
+        }
+
+        // Corrupt config blob falls back cleanly to defaults without trapping.
+        let junk: [u8; 5] = [1u8, 2u8, 3u8, 4u8, 5u8]
+        let _ = marrow.Save.save_blob(prim.id_hash_full(SAVE_KEY_CONFIG_NAME), junk)
+        on_world_load()
+        if claim_state() is .Some(lease) {
+            let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+            assert sl[0u64].cfg.oil_uses_normal == 20i32
+            release_state(move lease)
+        }
+        on_shutdown()
+    }
+    marrow.sim_close(move sim)
+}
+
+test "sim_command_permissions_and_apply_oil" {
+    let sim = marrow.sim_new()
+    provide { marrow.SimHost(sim) } {
+        on_init()
+        let _ = marrow.sim_add_player(sim, 1u32, 0i32, marrow.Vec3d { x: 0.0f64, y: 64.0f64, z: 0.0f64 })
+        marrow.sim_set_player_name(sim, 1u32, "Steve")
+        marrow.sim_set_player_vitals(sim, 1u32, .Some(sim_alive_vitals(marrow.GAME_MODE_SURVIVAL)))
+        let _ = marrow.WorldWrite.set_player_slot(1u32, 0u16, sim_stack("spartanweaponry:iron_longsword", 1u32, 0u32))
+
+        // Non-op (perm_level = 0) MUST be rejected.
+        marrow.sim_set_command_text(sim, "spartanweaponry applyOil Steve spartanweaponry:undead")
+        marrow.sim_set_event_context(sim, marrow.EventContext { player_id: 1u32, flags: 0u32, ..marrow.event_context_empty() })
+        on_command_exec()
+        let after_nonop: marrow.StackHandle = marrow.WorldRead.player_slot_get(1u32, 0u16)
+        assert (after_nonop.aux_val & 0xFFFF_FFFFu64) == 0u64
+        if claim_state() is .Some(lease) {
+            let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+            assert sl[0u64].last_msg.contains("permission")
+            release_state(move lease)
+        }
+
+        // Op (perm_level = 2) with `/sw` alias succeeds and rejects unknown oil / incompatible item.
+        marrow.sim_set_command_text(sim, "sw applyOil Steve spartanweaponry:undead")
+        marrow.sim_set_event_context(sim, marrow.EventContext { player_id: 1u32, flags: 2u32, ..marrow.event_context_empty() })
+        on_command_exec()
+        let after_op: marrow.StackHandle = marrow.WorldRead.player_slot_get(1u32, 0u16)
+        assert (after_op.aux_val & 0xFFFF_FFFFu64) != 0u64
+
+        // Incompatible item (cestus) rejected.
+        let _ = marrow.WorldWrite.set_player_slot(1u32, 0u16, sim_stack("spartanweaponry:cestus", 1u32, 0u32))
+        marrow.sim_set_command_text(sim, "sw applyOil @s spartanweaponry:undead")
+        on_command_exec()
+        if claim_state() is .Some(lease) {
+            let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+            assert sl[0u64].last_msg.contains("oilable_weapons")
+            release_state(move lease)
+        }
+        on_shutdown()
+    }
+    marrow.sim_close(move sim)
+}
+
+test "sim_stick_on_grass_simple_handle_and_may_interact" {
+    let sim = marrow.sim_new()
+    provide { marrow.SimHost(sim) } {
+        on_init()
+        let no_box: [f32; 0] = []
+        marrow.sim_register_block_state(sim, 0u32, "minecraft:air", true, marrow.BLOCK_KNOWN, 0.0f32, no_box)
+        marrow.sim_register_block_state(sim, 10u32, "minecraft:short_grass", true, marrow.BLOCK_KNOWN, 0.0f32, no_box)
+        let _ = marrow.sim_add_player(sim, 1u32, 0i32, marrow.Vec3d { x: 0.0f64, y: 64.0f64, z: 0.0f64 })
+        marrow.sim_set_player_vitals(sim, 1u32, .Some(sim_alive_vitals(marrow.GAME_MODE_SURVIVAL)))
+        let _ = marrow.WorldWrite.set_player_slot(1u32, 0u16, sim_stack("minecraft:stick", 4u32, 0u32))
+        marrow.WorldWrite.set_block(0i32, 2i32, 64i32, 2i32, 10u32)
+
+        // Denied when `player_may_interact` is false (outside build height / protected box).
+        marrow.sim_set_event_cancelled(sim, false)
+        marrow.sim_set_event_context(sim, marrow.EventContext {
+            player_id: 1u32, dim: 0i32, x: 2i32, y: 500i32, z: 2i32, face: 1u8, hand: 0u8,
+            block_state_id: 10u32,
+            block_hash: prim.id_hash_full("minecraft:short_grass"),
+            item_hash: prim.id_hash_full("minecraft:stick"),
+            ..marrow.event_context_empty()
+        })
+        on_block_interact()
+        assert !marrow.sim_event_cancelled(sim)
+        assert marrow.WorldRead.player_slot_get(1u32, 0u16).amount == 4i64
+
+        // Allowed -> consumes exactly 1 stick, replaces grass with air, cancels event.
+        marrow.sim_set_event_context(sim, marrow.EventContext {
+            player_id: 1u32, dim: 0i32, x: 2i32, y: 64i32, z: 2i32, face: 1u8, hand: 0u8,
+            block_state_id: 10u32,
+            block_hash: prim.id_hash_full("minecraft:short_grass"),
+            item_hash: prim.id_hash_full("minecraft:stick"),
+            ..marrow.event_context_empty()
+        })
+        on_block_interact()
+        assert marrow.sim_event_cancelled(sim)
+        assert marrow.WorldRead.player_slot_get(1u32, 0u16).amount == 3i64
+        assert marrow.WorldRead.get_block(0i32, 2i32, 64i32, 2i32) == 0u32
+        on_shutdown()
+    }
+    marrow.sim_close(move sim)
+}
+
+test "sim_item_action_subevent_guards_and_quiver_c2s_death_refund" {
+    let sim = marrow.sim_new()
+    provide { marrow.SimHost(sim) } {
+        on_init()
+        let _ = marrow.sim_add_player(sim, 1u32, 0i32, marrow.Vec3d { x: 0.0f64, y: 64.0f64, z: 0.0f64 })
+        marrow.sim_set_player_vitals(sim, 1u32, .Some(sim_alive_vitals(marrow.GAME_MODE_SURVIVAL)))
+        let qh: u64 = content.id_hash(MOD_ID, "small_arrow_quiver")
+        let _ = marrow.WorldWrite.set_player_slot(1u32, 0u16, sim_stack("spartanweaponry:small_arrow_quiver", 1u32, 0u32))
+        let _ = marrow.WorldWrite.set_player_slot(1u32, 1u16, sim_stack("minecraft:arrow", 32u32, 0u32))
+
+        // Sub-event flags MUST NOT open the quiver!
+        let sub_flags: [u32; 6] = [
+            marrow.EV_FLAG_ITEM_STACK_ON_ME,
+            marrow.EV_FLAG_ITEM_STACK_ON_OTHER,
+            marrow.EV_FLAG_ITEM_CRAFTED,
+            marrow.EV_FLAG_ITEM_FINISH_USE,
+            marrow.EV_FLAG_ITEM_USE_TICK,
+            marrow.EV_FLAG_USE_FIRST,
+        ]
+        let i: u64 = 0u64
+        while i < 6u64 {
+            marrow.sim_set_event_cancelled(sim, false)
+            marrow.sim_set_event_context(sim, marrow.EventContext {
+                player_id: 1u32, face: 255u8, hand: 0u8, flags: sub_flags[i], item_hash: qh,
+                ..marrow.event_context_empty()
+            })
+            on_item_action()
+            assert !marrow.sim_event_cancelled(sim)
+            i += 1u64
+        }
+
+        // Open quiver via C2S `OpenQuiver`, send spoofed wrong session_id (ignored), then pick up arrows and die -> exact refund!
+        let ch: u64 = prim.id_hash_full(NET_CHANNEL_NAME)
+        let p_open: Vec<u8> = encode_c2s(.OpenQuiver)
+        marrow.sim_push_packet(sim, ch, 1u32, p_open.view_of())
+        let p_spoof: Vec<u8> = encode_c2s(.QuiverClick { session_id: 999u32, area: QAREA_PLAYER, slot: 1u8, kind: .Left })
+        marrow.sim_push_packet(sim, ch, 1u32, p_spoof.view_of())
+        let p_junk: [u8; 3] = [0xFFu8, 0xEEu8, 0xDDu8]
+        marrow.sim_push_packet(sim, ch, 1u32, p_junk)
+        on_net_c2s()
+        assert marrow.WorldRead.player_slot_get(1u32, 1u16).amount == 32i64
+
+        // Valid pickup of slot 1 (32 arrows) onto cursor.
+        let p_pick: Vec<u8> = encode_c2s(.QuiverClick { session_id: 1u32, area: QAREA_PLAYER, slot: 1u8, kind: .Left })
+        marrow.sim_push_packet(sim, ch, 1u32, p_pick.view_of())
+        on_net_c2s()
+        assert marrow.stack_handle_is_empty(marrow.WorldRead.player_slot_get(1u32, 1u16))
+
+        // Player dies -> cursor refunded back into slot 1!
+        on_player_death(marrow.PlayerDeathEvent {
+            player_id: 1u32, dim: 0i32,
+            pos: marrow.Vec3d { x: 0.0f64, y: 64.0f64, z: 0.0f64 },
+            damage_type_hash: 0u64, attacker: ai.ENTITY_NULL, direct: ai.ENTITY_NULL,
+            is_direct: false, is_projectile: false, keep_inventory: false,
+        })
+        assert marrow.WorldRead.player_slot_get(1u32, 1u16).amount == 32i64
+        on_shutdown()
+    }
+    marrow.sim_close(move sim)
+}
+
+test "sim_loot_modify_chest_and_decapitate_and_parry" {
+    let sim = marrow.sim_new()
+    provide { marrow.SimHost(sim) } {
+        on_init()
+        let _ = marrow.sim_add_player(sim, 1u32, 0i32, marrow.Vec3d { x: 0.0f64, y: 64.0f64, z: 0.0f64 })
+        marrow.sim_set_player_vitals(sim, 1u32, .Some(sim_alive_vitals(marrow.GAME_MODE_SURVIVAL)))
+
+        // Register inject loot table & verify village_weaponsmith appends it.
+        let inj_h: u64 = content.id_hash(MOD_ID, "inject/chests/village/village_weaponsmith")
+        let ls_h: u64 = content.id_hash(MOD_ID, "iron_longsword")
+        let inj_drops: [marrow.LootStack; 1] = [marrow.LootStack { item_hash: ls_h, count: 1u32, meta_id: 0u32 }]
+        marrow.sim_set_named_loot_table(sim, inj_h, inj_drops)
+        let info: marrow.LootContextInfo = marrow.loot_context_info_empty()
+        info.table_hash = prim.id_hash_full("minecraft:chests/village/village_weaponsmith")
+        let empty_s: [marrow.LootStack; 0] = []
+        marrow.sim_begin_loot_modify(sim, info, empty_s)
+        on_loot_modify()
+        let out: Vec<marrow.LootStack> = marrow.sim_finish_loot_modify(sim)
+        assert out.len() == 1u64 && out[0u64].item_hash == ls_h
+
+        // Decapitate at 100% with scythe on blaze -> drops blaze_head.
+        if claim_state() is .Some(lease) {
+            let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+            sl[0u64].cfg.decapitate_pct = 100.0f32
+            release_state(move lease)
+        }
+        let dinfo: marrow.LootContextInfo = marrow.loot_context_info_empty()
+        dinfo.flags = marrow.LOOT_FLAG_KILLER_IS_PLAYER | marrow.LOOT_FLAG_HAS_ENTITY | marrow.LOOT_FLAG_HAS_TOOL
+        dinfo.entity_type_hash = prim.id_hash_full("minecraft:blaze")
+        dinfo.tool_hash = content.id_hash(MOD_ID, "iron_scythe")
+        marrow.sim_begin_loot_modify(sim, dinfo, empty_s)
+        on_loot_modify()
+        let dout: Vec<marrow.LootStack> = marrow.sim_finish_loot_modify(sim)
+        assert dout.len() == 1u64 && dout[0u64].item_hash == content.id_hash(MOD_ID, "blaze_head")
+
+        // Parrying dagger blocks direct melee hit (cancels event), does NOT block projectile.
+        let pd_h: u64 = content.id_hash(MOD_ID, "iron_parrying_dagger")
+        let _ = marrow.WorldWrite.set_player_slot(1u32, 0u16, sim_stack("spartanweaponry:iron_parrying_dagger", 1u32, 0u32))
+        marrow.sim_set_event_context(sim, marrow.EventContext {
+            player_id: 1u32, face: 255u8, hand: 0u8, flags: marrow.EV_FLAG_ITEM_USE_TICK,
+            block_state_id: USE_DURATION_HOLD - 5u32, item_hash: pd_h,
+            ..marrow.event_context_empty()
+        })
+        on_item_action()
+        marrow.sim_set_event_cancelled(sim, false)
+        marrow.sim_set_combat_info(sim, marrow.CombatEventInfo {
+            attacker_id: (1u64 << 32u64) | 2u64, target_id: (1u64 << 32u64) | 1u64,
+            weapon_hash: 0u64, damage_in: 6.0f32, flags: marrow.COMBAT_FLAG_DIRECT,
+        })
+        on_combat_damage()
+        assert marrow.sim_event_cancelled(sim)
+
+        marrow.sim_set_event_cancelled(sim, false)
+        marrow.sim_set_combat_info(sim, marrow.CombatEventInfo {
+            attacker_id: (1u64 << 32u64) | 2u64, target_id: (1u64 << 32u64) | 1u64,
+            weapon_hash: 0u64, damage_in: 6.0f32, flags: marrow.COMBAT_FLAG_PROJECTILE,
+        })
+        on_combat_damage()
+        assert !marrow.sim_event_cancelled(sim)
+
+        // ItemEntity hurtServer ignored cleanly.
+        marrow.sim_set_combat_info(sim, marrow.CombatEventInfo {
+            attacker_id: (1u64 << 32u64) | 2u64, target_id: (1u64 << 32u64) | 1u64,
+            weapon_hash: 0u64, damage_in: 6.0f32, flags: marrow.COMBAT_FLAG_DIRECT | marrow.COMBAT_FLAG_ITEM_ENTITY,
+        })
+        on_combat_damage()
+        assert !marrow.sim_event_cancelled(sim)
+
+        on_shutdown()
+    }
+    marrow.sim_close(move sim)
+}
+
+test "sim_all_remaining_hooks_smoke_and_reach_attr" {
+    let sim = marrow.sim_new()
+    provide { marrow.SimHost(sim) } {
+        on_init()
+        let _ = marrow.sim_add_player(sim, 1u32, 0i32, marrow.Vec3d { x: 0.0f64, y: 64.0f64, z: 0.0f64 })
+        marrow.sim_set_player_vitals(sim, 1u32, .Some(sim_alive_vitals(marrow.GAME_MODE_SURVIVAL)))
+        // Equip iron_pike (Reach II = +2.0, Two-Handed I) + offhand stick -> server tick runs cleanly.
+        let _ = marrow.WorldWrite.set_player_slot(1u32, 0u16, sim_stack("spartanweaponry:iron_pike", 1u32, 0u32))
+        let _ = marrow.WorldWrite.set_player_slot(1u32, SLOT_OFFHAND, sim_stack("minecraft:stick", 1u32, 0u32))
+        let _ = marrow.WorldWrite.set_player_slot(1u32, 2u16, sim_stack("spartanweaponry:small_arrow_quiver", 1u32, 0u32))
+        marrow.sim_set_event_context(sim, marrow.EventContext { player_id: 1u32, ..marrow.event_context_empty() })
+        on_player_join()
+        on_server_tick()
+        if claim_state() is .Some(lease) {
+            let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+            assert sl[0u64].tracks.len() == 1u64
+            assert sl[0u64].tracks[0u64].applied_reach == 2.0f64
+            release_state(move lease)
+        }
+        // Exercise client tick, HUD, tooltips, screen lifecycle, net_s2c, craft_eval, config_reload, save, leave.
+        on_client_tick()
+        on_hud_2d()
+        let gs_h: u64 = content.id_hash(MOD_ID, "diamond_greatsword")
+        let wo_h: u64 = content.id_hash(MOD_ID, "weapon_oil")
+        std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut s: marrow.SimState| {
+            marrow.sim_set_tooltip_context(mut s, .Some(marrow.TooltipContext {
+                kind: marrow.TOOLTIP_KIND_LINES,
+                flags: marrow.TOOLTIP_FLAG_SHIFT,
+                item_hash: gs_h,
+                ..marrow.tooltip_context_empty()
+            }))
+        })
+        on_item_tooltip()
+        std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut s: marrow.SimState| {
+            marrow.sim_set_tooltip_context(mut s, .Some(marrow.TooltipContext {
+                kind: marrow.TOOLTIP_KIND_NAME,
+                item_hash: wo_h,
+                ..marrow.tooltip_context_empty()
+            }))
+        })
+        on_item_tooltip()
+        on_screen_lifecycle()
+        on_net_s2c()
+        on_craft_eval()
+        on_config_reload()
+        on_world_save()
+        // Render QuiverScreen & ConfigScreen one frame each to prove zero-trap UI composition.
+        if claim_state() is .Some(lease) {
+            let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+            sl[0u64].ui.quiver_open = true
+            sl[0u64].ui.quiver_session_id = 1u32
+            sl[0u64].ui.quiver = quiver_menu_new(3u8, 2u8)
+            release_state(move lease)
+        }
+        marrow.sim_set_gui_screen(sim, true, SCREEN_ID_QUIVER.to_u32())
+        on_hud_2d()
+        if claim_state() is .Some(lease) {
+            let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+            sl[0u64].ui.quiver_open = false
+            sl[0u64].ui.config_open = true
+            release_state(move lease)
+        }
+        marrow.sim_set_gui_screen(sim, true, SCREEN_ID_CONFIG.to_u32())
+        on_hud_2d()
+        on_player_leave()
+        on_shutdown()
+    }
+    marrow.sim_close(move sim)
+}

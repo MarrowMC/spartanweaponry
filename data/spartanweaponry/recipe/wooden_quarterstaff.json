@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "group": "spartanweaponry:quarterstaff",
+  "key": {
+    "#": "#minecraft:planks",
+    "/": "spartanweaponry:pole"
+  },
+  "pattern": [
+    "  #",
+    " / ",
+    "#  "
+  ],
+  "result": {
+    "id": "spartanweaponry:wooden_quarterstaff"
+  }
+}

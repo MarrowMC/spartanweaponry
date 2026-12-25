@@ -1,0 +1,36 @@
+{
+  "parent": "spartanweaponry:root",
+  "display": {
+    "announce_to_chat": true,
+    "description": {
+      "translate": "advancement.spartanweaponry.craft_dagger.desc"
+    },
+    "frame": "task",
+    "hidden": false,
+    "icon": {
+      "id": "spartanweaponry:stone_dagger"
+    },
+    "show_toast": true,
+    "title": {
+      "translate": "advancement.spartanweaponry.craft_dagger.title"
+    }
+  },
+  "criteria": {
+    "has_dagger": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "#spartanweaponry:daggers"
+          }
+        ]
+      }
+    }
+  },
+  "requirements": [
+    [
+      "has_dagger"
+    ]
+  ],
+  "sends_telemetry_event": false
+}

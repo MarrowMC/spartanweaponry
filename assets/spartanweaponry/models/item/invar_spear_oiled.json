@@ -1,0 +1,7 @@
+{
+  "parent": "spartanweaponry:item/base/spear",
+  "textures": {
+    "layer0": "spartanweaponry:item/invar_spear",
+    "layer1": "spartanweaponry:item/coating/spear"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "group": "spartanweaponry:warhammer",
+  "key": {
+    "#": "#c:ingots/lead",
+    "|": "spartanweaponry:handle"
+  },
+  "pattern": [
+    " #",
+    "##",
+    " |"
+  ],
+  "result": {
+    "id": "spartanweaponry:lead_warhammer"
+  }
+}

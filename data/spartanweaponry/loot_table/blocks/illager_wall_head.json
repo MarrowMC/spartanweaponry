@@ -1,0 +1,15 @@
+{
+  "type": "minecraft:block",
+  "pools": [
+    {
+      "rolls": 1,
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "spartanweaponry:illager_head"
+        }
+      ]
+    }
+  ],
+  "random_sequence": "spartanweaponry:blocks/illager_wall_head"
+}

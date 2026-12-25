@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "group": "spartanweaponry:rapier",
+  "key": {
+    "#": "#c:cobblestones",
+    "|": "spartanweaponry:handle"
+  },
+  "pattern": [
+    "  #",
+    "## ",
+    "|# "
+  ],
+  "result": {
+    "id": "spartanweaponry:stone_rapier"
+  }
+}

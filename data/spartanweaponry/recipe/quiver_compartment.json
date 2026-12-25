@@ -1,0 +1,14 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "#": "#c:leathers",
+    "~": "#c:strings"
+  },
+  "pattern": [
+    "#~#"
+  ],
+  "result": {
+    "id": "spartanweaponry:quiver_compartment"
+  }
+}

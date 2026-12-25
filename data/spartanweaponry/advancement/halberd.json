@@ -1,0 +1,36 @@
+{
+  "parent": "spartanweaponry:spear",
+  "display": {
+    "announce_to_chat": true,
+    "description": {
+      "translate": "advancement.spartanweaponry.craft_halberd.desc"
+    },
+    "frame": "task",
+    "hidden": false,
+    "icon": {
+      "id": "spartanweaponry:golden_halberd"
+    },
+    "show_toast": true,
+    "title": {
+      "translate": "advancement.spartanweaponry.craft_halberd.title"
+    }
+  },
+  "criteria": {
+    "has_halberd": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "#spartanweaponry:halberds"
+          }
+        ]
+      }
+    }
+  },
+  "requirements": [
+    [
+      "has_halberd"
+    ]
+  ],
+  "sends_telemetry_event": false
+}

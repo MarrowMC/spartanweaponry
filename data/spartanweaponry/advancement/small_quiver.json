@@ -1,0 +1,36 @@
+{
+  "parent": "spartanweaponry:longbow",
+  "display": {
+    "announce_to_chat": true,
+    "description": {
+      "translate": "advancement.spartanweaponry.craft_quiver.desc"
+    },
+    "frame": "task",
+    "hidden": false,
+    "icon": {
+      "id": "spartanweaponry:small_arrow_quiver"
+    },
+    "show_toast": true,
+    "title": {
+      "translate": "advancement.spartanweaponry.craft_quiver.title"
+    }
+  },
+  "criteria": {
+    "has_quiver": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "#spartanweaponry:small_quivers"
+          }
+        ]
+      }
+    }
+  },
+  "requirements": [
+    [
+      "has_quiver"
+    ]
+  ],
+  "sends_telemetry_event": false
+}

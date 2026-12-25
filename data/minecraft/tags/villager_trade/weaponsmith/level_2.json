@@ -1,0 +1,16 @@
+{
+  "replace": false,
+  "values": [
+    "spartanweaponry:weaponsmith/2/emerald_iron_saber",
+    "spartanweaponry:weaponsmith/2/emerald_iron_rapier",
+    "spartanweaponry:weaponsmith/2/emerald_iron_greatsword",
+    "spartanweaponry:weaponsmith/2/emerald_iron_battle_hammer",
+    "spartanweaponry:weaponsmith/2/emerald_iron_warhammer",
+    "spartanweaponry:weaponsmith/2/emerald_iron_halberd",
+    "spartanweaponry:weaponsmith/2/emerald_iron_pike",
+    "spartanweaponry:weaponsmith/2/emerald_iron_lance",
+    "spartanweaponry:weaponsmith/2/emerald_iron_battleaxe",
+    "spartanweaponry:weaponsmith/2/emerald_iron_glaive",
+    "spartanweaponry:weaponsmith/2/emerald_iron_scythe"
+  ]
+}

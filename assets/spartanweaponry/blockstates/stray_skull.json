@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "spartanweaponry:block/stray_skull"
+    },
+    "facing=east": {
+      "model": "spartanweaponry:block/stray_skull",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "spartanweaponry:block/stray_skull",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "spartanweaponry:block/stray_skull",
+      "y": 270
+    }
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "parent": "spartanweaponry:root",
+  "display": {
+    "announce_to_chat": true,
+    "description": {
+      "translate": "advancement.spartanweaponry.craft_flanged_mace.desc"
+    },
+    "frame": "task",
+    "hidden": false,
+    "icon": {
+      "id": "spartanweaponry:iron_flanged_mace"
+    },
+    "show_toast": true,
+    "title": {
+      "translate": "advancement.spartanweaponry.craft_flanged_mace.title"
+    }
+  },
+  "criteria": {
+    "has_flanged_mace": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "#spartanweaponry:flanged_maces"
+          }
+        ]
+      }
+    }
+  },
+  "requirements": [
+    [
+      "has_flanged_mace"
+    ]
+  ],
+  "sends_telemetry_event": false
+}

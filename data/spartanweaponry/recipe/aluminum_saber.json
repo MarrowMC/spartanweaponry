@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "group": "spartanweaponry:saber",
+  "key": {
+    "#": "#spartanweaponry:ingots/aluminum",
+    "|": "spartanweaponry:handle"
+  },
+  "pattern": [
+    " #",
+    " #",
+    "#|"
+  ],
+  "result": {
+    "id": "spartanweaponry:aluminum_saber"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "parent": "spartanweaponry:item/base/longsword_throwing",
+  "textures": {
+    "layer0": "spartanweaponry:item/platinum_longsword",
+    "layer1": "spartanweaponry:item/coating/longsword"
+  }
+}

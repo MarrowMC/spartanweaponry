@@ -1,0 +1,15 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "group": "spartanweaponry:throwing_knife",
+  "key": {
+    "#": "#c:ingots/steel",
+    "|": "#spartanweaponry:handles"
+  },
+  "pattern": [
+    "|#"
+  ],
+  "result": {
+    "id": "spartanweaponry:steel_throwing_knife"
+  }
+}

@@ -1,0 +1,228 @@
+namespace spartanweaponry
+
+// Optional cross-mod IPC client for `MarrowMC/accessories` (`accessories.api.v1`).
+// Allows quivers equipped in the `back` (or any primary) accessory slot to be
+// opened via `access_quiver`, auto-feed bows/crossbows, and render on the player's back.
+
+/// Canonical `accessories` service ID.
+pub const ACC_SERVICE_ID: str = "accessories.api.v1"
+/// `accessories.api.v1` frame version.
+pub const ACC_API_VERSION: u8 = 1u8
+/// `accessories.api.v1` opcode: list equipped stacks.
+pub const ACC_OP_GET_EQUIPPED: u16 = 2u16
+/// `accessories.api.v1` opcode: read one slot.
+pub const ACC_OP_GET_SLOT: u16 = 3u16
+/// `accessories.api.v1` opcode: write one slot (requires `.WorldWrite`).
+pub const ACC_OP_SET_SLOT: u16 = 4u16
+/// `accessories.api.v1` opcode: register `AccessorySpec` (requires `.WorldWrite`).
+pub const ACC_OP_REGISTER_SPEC: u16 = 8u16
+/// `accessories.api.v1` OK status byte.
+pub const ACC_STATUS_OK: u8 = 0u8
+
+/// One equipped accessory stack decoded from `accessories.api.v1`.
+@derive(Copy, Eq)
+pub struct AccEntry {
+    /// `xxh64(slot_name, 0)`.
+    pub slot_hash: u64
+    /// Zero-based slot index.
+    pub index: u32
+    /// True when cosmetic slot.
+    pub cosmetic: bool
+    /// True when visible.
+    pub visible: bool
+    /// Item `xxh64` (`0` when empty).
+    pub item_hash: u64
+    /// Interned `meta_id`.
+    pub meta_id: u32
+    /// Stack count.
+    pub count: u32
+    /// Durability damage.
+    pub damage: u32
+    /// Max durability.
+    pub max_damage: u32
+    /// `accessories` internal `comp_id` (round-tripped untouched).
+    pub comp_id: u32
+    /// Max stack size.
+    pub max_stack: u16
+    /// `accessories` stack flags (round-tripped untouched).
+    pub flags: u16
+    /// Vanilla `ITEM_EQUIP_*` slot code.
+    pub equip_slot: u8
+}
+
+/// Encodes an `ACC_OP_GET_EQUIPPED` request (18 bytes).
+@budget(max_heap_allocs: 0)
+pub fn acc_encode_get_equipped(uuid_hi: u64, uuid_lo: u64) -> [u8; 18] {
+    let out: [u8; 18] = [0u8; 18]
+    out[0u64] = ACC_API_VERSION
+    wire.put_u64_le(mut out, 1u64, uuid_hi)
+    wire.put_u64_le(mut out, 9u64, uuid_lo)
+    out[17u64] = 0u8
+    out
+}
+
+/// Encodes an `ACC_OP_GET_SLOT` request (30 bytes).
+@budget(max_heap_allocs: 0)
+pub fn acc_encode_get_slot(uuid_hi: u64, uuid_lo: u64, slot_hash: u64, index: u32) -> [u8; 30] {
+    let out: [u8; 30] = [0u8; 30]
+    out[0u64] = ACC_API_VERSION
+    wire.put_u64_le(mut out, 1u64, uuid_hi)
+    wire.put_u64_le(mut out, 9u64, uuid_lo)
+    wire.put_u64_le(mut out, 17u64, slot_hash)
+    wire.put_u32_le(mut out, 25u64, index)
+    out[29u64] = 0u8
+    out
+}
+
+/// Encodes an `ACC_OP_SET_SLOT` request.
+pub fn acc_encode_set_slot(uuid_hi: u64, uuid_lo: u64, e: AccEntry) -> Vec<u8> {
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(64u64)
+    b.push_byte(ACC_API_VERSION)
+    b.push_u64_le(uuid_hi)
+    b.push_u64_le(uuid_lo)
+    b.push_u64_le(e.slot_hash)
+    b.push_u32_le(e.index)
+    b.push_byte(if e.cosmetic { 1u8 } else { 0u8 })
+    if e.item_hash == 0u64 || e.count == 0u32 {
+        b.push_byte(0u8)
+    } else {
+        b.push_byte(1u8)
+        b.push_u64_le(e.item_hash)
+        b.push_u32_le(e.meta_id)
+        b.push_u32_le(e.count)
+        b.push_u32_le(e.damage)
+        b.push_u32_le(e.max_damage)
+        b.push_u32_le(e.comp_id)
+        b.push_u16_le(e.max_stack)
+        b.push_u16_le(e.flags)
+        b.push_byte(e.equip_slot)
+    }
+    std.bytes.Bytes.into_vec(move b)
+}
+
+/// Encodes an `ACC_OP_REGISTER_SPEC` request for a quiver (`can_equip_from_use = false` so RMB opens the quiver).
+pub fn acc_encode_register_quiver_spec(item_hash: u64) -> Vec<u8> {
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(36u64)
+    b.push_byte(ACC_API_VERSION)
+    b.push_u64_le(item_hash)
+    b.push_byte(0u8) // DropRule.Default
+    b.push_u16_le(1u16) // max_stack = 1
+    // bit0=allow_equip, bit1=allow_unequip, bit4=hide_default_render (we attach on BODY bone ourselves)
+    b.push_byte(1u8 | 2u8 | 16u8)
+    b.push_u64_le(prim.id_hash_full("minecraft:item.armor.equip_leather"))
+    b.push_byte(0u8)
+    b.push_byte(0u8)
+    b.push_byte(0u8)
+    b.push_byte(0u8)
+    b.push_u32_le(0u32)
+    b.push_u32_le(0u32)
+    std.bytes.Bytes.into_vec(move b)
+}
+
+@budget(max_heap_allocs: 0)
+priv fn acc_read_entry(raw: [u8], mut pos: u64) -> Option<AccEntry> {
+    if raw.len() - pos < 14u64 { return .None }
+    let sh: u64 = wire.get_u64_le(raw, pos)
+    let idx: u32 = wire.get_u32_le(raw, pos + 8u64)
+    let fl: u8 = raw[pos + 12u64]
+    let tag: u8 = raw[pos + 13u64]
+    pos += 14u64
+    if (fl & 0xFCu8) != 0u8 || idx >= 64u32 { return .None }
+    if tag == 0u8 {
+        return .Some(AccEntry {
+            slot_hash: sh, index: idx, cosmetic: (fl & 1u8) != 0u8, visible: (fl & 2u8) != 0u8,
+            item_hash: 0u64, meta_id: 0u32, count: 0u32, damage: 0u32, max_damage: 0u32,
+            comp_id: 0u32, max_stack: 64u16, flags: 0u16, equip_slot: 0u8,
+        })
+    }
+    if tag != 1u8 || raw.len() - pos < 33u64 { return .None }
+    let ih: u64 = wire.get_u64_le(raw, pos)
+    let mid: u32 = wire.get_u32_le(raw, pos + 8u64)
+    let cnt: u32 = wire.get_u32_le(raw, pos + 12u64)
+    let dmg: u32 = wire.get_u32_le(raw, pos + 16u64)
+    let mdmg: u32 = wire.get_u32_le(raw, pos + 20u64)
+    let cid: u32 = wire.get_u32_le(raw, pos + 24u64)
+    let ms: u16 = wire.get_u16_le(raw, pos + 28u64)
+    let sfl: u16 = wire.get_u16_le(raw, pos + 30u64)
+    let eq: u8 = raw[pos + 32u64]
+    pos += 33u64
+    if ih == 0u64 || cnt == 0u32 || cnt > VANILLA_MAX_STACK || mid == META_INVALID || ms == 0u16 || ms > 99u16 || eq > 7u8 {
+        return .None
+    }
+    .Some(AccEntry {
+        slot_hash: sh, index: idx, cosmetic: (fl & 1u8) != 0u8, visible: (fl & 2u8) != 0u8,
+        item_hash: ih, meta_id: mid, count: cnt, damage: dmg, max_damage: mdmg,
+        comp_id: cid, max_stack: ms, flags: sfl, equip_slot: eq,
+    })
+}
+
+/// Registers quiver `AccessorySpec`s if `accessories.api.v1` is present.
+pub fn acc_register_quiver_specs(cat: Catalog) needs { marrow.Core } {
+    let sh: u64 = marrow.service_hash(ACC_SERVICE_ID)
+    if !marrow.Core.service_exists(sh) { return }
+    let out: [u8; 32] = [0u8; 32]
+    let i: u64 = 0u64
+    while i < QUIVER_COUNT {
+        let req: Vec<u8> = acc_encode_register_quiver_spec(cat.quiver_hashes[i])
+        let _ = marrow.Core.service_call(sh, ACC_OP_REGISTER_SPEC, req.view_of(), mut out)
+        i += 1u64
+    }
+}
+
+/// Finds the first equipped quiver in `accessories.api.v1` (`want_kind`: `0` any, `1` arrow, `2` bolt).
+pub fn acc_find_quiver(cat: Catalog, uuid_hi: u64, uuid_lo: u64, want_kind: u8) -> Option<AccEntry> needs { marrow.Core } {
+    let sh: u64 = marrow.service_hash(ACC_SERVICE_ID)
+    if !marrow.Core.service_exists(sh) { return .None }
+    let req: [u8; 18] = acc_encode_get_equipped(uuid_hi, uuid_lo)
+    let buf: Vec<u8> = Vec.filled<u8>(4096u64, 0u8)
+    let n: i64 = marrow.Core.service_call(sh, ACC_OP_GET_EQUIPPED, req, mut buf.view_of_mut())
+    if n < 7i64 || n.to_u64() > 4096u64 { return .None }
+    let raw: [u8] = buf.view_of()[0u64..n.to_u64()]
+    if raw[0u64] != ACC_API_VERSION || raw[1u64] != ACC_STATUS_OK || raw[2u64] != 3u8 {
+        return .None
+    }
+    let count: u32 = wire.get_u32_le(raw, 3u64)
+    if count > 128u32 { return .None }
+    let pos: u64 = 7u64
+    let i: u32 = 0u32
+    while i < count {
+        let .Some(e) = acc_read_entry(raw, mut pos) else { return .None }
+        if !e.cosmetic && e.item_hash != 0u64 {
+            if catalog_lookup(cat, e.item_hash) is .Some(.Quiver { is_bolt, .. }) {
+                if want_kind == 0u8 || (want_kind == 1u8 && !is_bolt) || (want_kind == 2u8 && is_bolt) {
+                    return .Some(e)
+                }
+            }
+        }
+        i += 1u32
+    }
+    .None
+}
+
+/// Reads one `accessories.api.v1` slot.
+pub fn acc_get_slot(uuid_hi: u64, uuid_lo: u64, slot_hash: u64, index: u32) -> Option<AccEntry> needs { marrow.Core } {
+    let sh: u64 = marrow.service_hash(ACC_SERVICE_ID)
+    if !marrow.Core.service_exists(sh) { return .None }
+    let req: [u8; 30] = acc_encode_get_slot(uuid_hi, uuid_lo, slot_hash, index)
+    let out: [u8; 128] = [0u8; 128]
+    let n: i64 = marrow.Core.service_call(sh, ACC_OP_GET_SLOT, req, mut out)
+    if n < 3i64 || n.to_u64() > 128u64 { return .None }
+    let raw: [u8] = out[0u64..n.to_u64()]
+    if raw[0u64] != ACC_API_VERSION || raw[1u64] != ACC_STATUS_OK || raw[2u64] != 2u8 {
+        return .None
+    }
+    let pos: u64 = 3u64
+    let .Some(e) = acc_read_entry(raw, mut pos) else { return .None }
+    if pos != raw.len() { return .None }
+    .Some(e)
+}
+
+/// Writes an updated `AccEntry` back to `accessories.api.v1`.
+pub fn acc_set_slot(uuid_hi: u64, uuid_lo: u64, e: AccEntry) -> bool needs { marrow.Core } {
+    let sh: u64 = marrow.service_hash(ACC_SERVICE_ID)
+    if !marrow.Core.service_exists(sh) { return false }
+    let req: Vec<u8> = acc_encode_set_slot(uuid_hi, uuid_lo, e)
+    let out: [u8; 128] = [0u8; 128]
+    let n: i64 = marrow.Core.service_call(sh, ACC_OP_SET_SLOT, req.view_of(), mut out)
+    n >= 3i64 && out[0u64] == ACC_API_VERSION && out[1u64] == ACC_STATUS_OK
+}

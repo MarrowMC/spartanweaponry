@@ -1,0 +1,7 @@
+{
+  "parent": "spartanweaponry:item/base/dagger_blocking",
+  "textures": {
+    "layer0": "spartanweaponry:item/constantan_dagger",
+    "layer1": "spartanweaponry:item/coating/dagger"
+  }
+}

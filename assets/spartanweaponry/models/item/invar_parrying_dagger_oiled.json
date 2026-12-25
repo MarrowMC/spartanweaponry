@@ -1,0 +1,7 @@
+{
+  "parent": "spartanweaponry:item/base/parrying_dagger",
+  "textures": {
+    "layer0": "spartanweaponry:item/invar_parrying_dagger",
+    "layer1": "spartanweaponry:item/coating/parrying_dagger"
+  }
+}

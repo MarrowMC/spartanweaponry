@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "#c:ingots/netherite",
+    "spartanweaponry:diamond_bolt",
+    "spartanweaponry:diamond_bolt",
+    "spartanweaponry:diamond_bolt",
+    "spartanweaponry:diamond_bolt",
+    "spartanweaponry:diamond_bolt",
+    "spartanweaponry:diamond_bolt",
+    "spartanweaponry:diamond_bolt",
+    "spartanweaponry:diamond_bolt"
+  ],
+  "result": {
+    "id": "spartanweaponry:netherite_bolt",
+    "count": 8
+  }
+}

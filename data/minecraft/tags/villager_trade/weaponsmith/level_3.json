@@ -1,0 +1,11 @@
+{
+  "replace": false,
+  "values": [
+    "spartanweaponry:weaponsmith/3/emerald_diamond_dagger",
+    "spartanweaponry:weaponsmith/3/emerald_diamond_longsword",
+    "spartanweaponry:weaponsmith/3/emerald_diamond_katana",
+    "spartanweaponry:weaponsmith/3/emerald_diamond_spear",
+    "spartanweaponry:weaponsmith/3/emerald_diamond_flanged_mace",
+    "spartanweaponry:weaponsmith/3/emerald_diamond_quarterstaff"
+  ]
+}

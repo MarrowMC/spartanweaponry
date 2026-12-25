@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:smithing_transform",
+  "template": "spartanweaponry:quiver_compartment",
+  "base": "spartanweaponry:large_bolt_quiver",
+  "addition": "spartanweaponry:huge_quiver_brace",
+  "result": {
+    "id": "spartanweaponry:huge_bolt_quiver"
+  }
+}

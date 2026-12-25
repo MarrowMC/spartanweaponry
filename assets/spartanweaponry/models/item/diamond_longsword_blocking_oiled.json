@@ -1,0 +1,7 @@
+{
+  "parent": "spartanweaponry:item/base/longsword_blocking",
+  "textures": {
+    "layer0": "spartanweaponry:item/diamond_longsword",
+    "layer1": "spartanweaponry:item/coating/longsword"
+  }
+}

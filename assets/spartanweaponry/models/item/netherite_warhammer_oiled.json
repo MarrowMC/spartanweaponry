@@ -1,0 +1,7 @@
+{
+  "parent": "spartanweaponry:item/base/warhammer",
+  "textures": {
+    "layer0": "spartanweaponry:item/netherite_warhammer",
+    "layer1": "spartanweaponry:item/coating/warhammer"
+  }
+}

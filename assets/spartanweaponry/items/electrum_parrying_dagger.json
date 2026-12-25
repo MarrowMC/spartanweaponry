@@ -1,0 +1,54 @@
+{
+  "model": {
+    "type": "minecraft:condition",
+    "property": "minecraft:using_item",
+    "on_false": {
+      "type": "minecraft:condition",
+      "property": "minecraft:custom_model_data",
+      "index": 0,
+      "on_false": {
+        "type": "minecraft:model",
+        "model": "spartanweaponry:item/electrum_parrying_dagger"
+      },
+      "on_true": {
+        "type": "minecraft:model",
+        "model": "spartanweaponry:item/electrum_parrying_dagger_oiled",
+        "tints": [
+          {
+            "type": "minecraft:constant",
+            "value": -1
+          },
+          {
+            "type": "minecraft:custom_model_data",
+            "index": 0,
+            "default": -1
+          }
+        ]
+      }
+    },
+    "on_true": {
+      "type": "minecraft:condition",
+      "property": "minecraft:custom_model_data",
+      "index": 0,
+      "on_false": {
+        "type": "minecraft:model",
+        "model": "spartanweaponry:item/electrum_parrying_dagger_blocking"
+      },
+      "on_true": {
+        "type": "minecraft:model",
+        "model": "spartanweaponry:item/electrum_parrying_dagger_blocking_oiled",
+        "tints": [
+          {
+            "type": "minecraft:constant",
+            "value": -1
+          },
+          {
+            "type": "minecraft:custom_model_data",
+            "index": 0,
+            "default": -1
+          }
+        ]
+      }
+    }
+  }
+}

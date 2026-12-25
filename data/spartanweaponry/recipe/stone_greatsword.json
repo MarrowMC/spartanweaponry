@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "group": "spartanweaponry:greatsword",
+  "key": {
+    "#": "#c:cobblestones",
+    "|": "spartanweaponry:handle"
+  },
+  "pattern": [
+    " # ",
+    "###",
+    "#|#"
+  ],
+  "result": {
+    "id": "spartanweaponry:stone_greatsword"
+  }
+}

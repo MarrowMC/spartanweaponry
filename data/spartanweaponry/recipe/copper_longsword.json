@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "group": "spartanweaponry:longsword",
+  "key": {
+    "#": "#c:ingots/copper",
+    "|": "spartanweaponry:handle"
+  },
+  "pattern": [
+    " # ",
+    " # ",
+    "#|#"
+  ],
+  "result": {
+    "id": "spartanweaponry:copper_longsword"
+  }
+}

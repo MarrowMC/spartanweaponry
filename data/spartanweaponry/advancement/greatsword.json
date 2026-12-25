@@ -1,0 +1,36 @@
+{
+  "parent": "spartanweaponry:longsword",
+  "display": {
+    "announce_to_chat": true,
+    "description": {
+      "translate": "advancement.spartanweaponry.craft_greatsword.desc"
+    },
+    "frame": "task",
+    "hidden": false,
+    "icon": {
+      "id": "spartanweaponry:diamond_greatsword"
+    },
+    "show_toast": true,
+    "title": {
+      "translate": "advancement.spartanweaponry.craft_greatsword.title"
+    }
+  },
+  "criteria": {
+    "has_greatsword": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "#spartanweaponry:greatswords"
+          }
+        ]
+      }
+    }
+  },
+  "requirements": [
+    [
+      "has_greatsword"
+    ]
+  ],
+  "sends_telemetry_event": false
+}

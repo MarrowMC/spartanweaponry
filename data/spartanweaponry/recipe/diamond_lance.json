@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "group": "spartanweaponry:lance",
+  "key": {
+    "#": "#c:gems/diamond",
+    "/": "spartanweaponry:pole",
+    "|": "spartanweaponry:handle"
+  },
+  "pattern": [
+    "  #",
+    "#/ ",
+    "|# "
+  ],
+  "result": {
+    "id": "spartanweaponry:diamond_lance"
+  }
+}

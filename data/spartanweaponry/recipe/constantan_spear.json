@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "group": "spartanweaponry:spear",
+  "key": {
+    "#": "#c:ingots/constantan",
+    "/": "#spartanweaponry:poles"
+  },
+  "pattern": [
+    "#",
+    "/"
+  ],
+  "result": {
+    "id": "spartanweaponry:constantan_spear"
+  }
+}

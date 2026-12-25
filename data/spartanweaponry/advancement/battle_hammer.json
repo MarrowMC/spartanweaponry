@@ -1,0 +1,36 @@
+{
+  "parent": "spartanweaponry:root",
+  "display": {
+    "announce_to_chat": true,
+    "description": {
+      "translate": "advancement.spartanweaponry.craft_battle_hammer.desc"
+    },
+    "frame": "task",
+    "hidden": false,
+    "icon": {
+      "id": "spartanweaponry:golden_battle_hammer"
+    },
+    "show_toast": true,
+    "title": {
+      "translate": "advancement.spartanweaponry.craft_battle_hammer.title"
+    }
+  },
+  "criteria": {
+    "has_battle_hammer": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "#spartanweaponry:battle_hammers"
+          }
+        ]
+      }
+    }
+  },
+  "requirements": [
+    [
+      "has_battle_hammer"
+    ]
+  ],
+  "sends_telemetry_event": false
+}

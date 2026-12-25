@@ -1,0 +1,21 @@
+{
+  "description": {
+    "translate": "enchantment.spartanweaponry.supercharge"
+  },
+  "slots": [
+    "mainhand",
+    "offhand"
+  ],
+  "weight": 2,
+  "anvil_cost": 4,
+  "max_level": 2,
+  "min_cost": {
+    "base": 15,
+    "per_level_above_first": 15
+  },
+  "max_cost": {
+    "base": 25,
+    "per_level_above_first": 15
+  },
+  "supported_items": "#spartanweaponry:throwing_weapons"
+}

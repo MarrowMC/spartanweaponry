@@ -1,0 +1,349 @@
+namespace spartanweaponry
+
+// Unit, property, `@budget(max_heap_allocs: 0)`, conservation fuzz,
+// corrupt-blob, spoofed-packet, and `MCNT` content-pack tests.
+
+priv fn approx(a: f32, b: f32, eps: f32) -> bool {
+    let d: f32 = if a > b { a - b } else { b - a }
+    d <= eps
+}
+
+priv fn total_of(m: QuiverMenuState, drops: Vec<QStack>, ih: u64, mid: u32) -> u32 {
+    let sum: u32 = 0u32
+    let i: u64 = 0u64
+    while i < m.capacity.to_u64() {
+        if m.quiver[i].item_hash == ih && m.quiver[i].meta_id == mid { sum += m.quiver[i].count }
+        i += 1u64
+    }
+    let j: u64 = 0u64
+    while j < QPLAYER_COUNT {
+        if m.player[j].item_hash == ih && m.player[j].meta_id == mid { sum += m.player[j].count }
+        j += 1u64
+    }
+    if m.carried.item_hash == ih && m.carried.meta_id == mid { sum += m.carried.count }
+    let k: u64 = 0u64
+    while k < drops.len() {
+        if drops[k].item_hash == ih && drops[k].meta_id == mid { sum += drops[k].count }
+        k += 1u64
+    }
+    sum
+}
+
+test "test_content_pack_counts" {
+    let raw: Vec<u8> = build_content_pack()
+    assert raw.len() > 1000u64
+    let .Ok { value: view } = content.ContentPackView.open_fast(raw.view_of()) else {
+        assert false
+        return
+    }
+    assert view.tab_count[content.TBL_BLOCK] == 20u32
+    assert view.tab_count[content.TBL_ITEM] == 486u32
+    assert view.tab_count[content.TBL_CREATIVE_TAB] == 3u32
+    assert view.tab_count[content.TBL_EFFECT] == 1u32
+    assert view.tab_count[content.TBL_PARTICLE] == 3u32
+    assert view.tab_count[content.TBL_SOUND] == 20u32
+    assert view.tab_count[content.TBL_KEYBIND] == 1u32
+    assert view.criterion_trigger_count() == 1u32
+}
+
+test "test_catalog_sorted_and_complete" {
+    let cat: Catalog = build_catalog()
+    // 486 mod items + 7 vanilla swords = 493 unique entries.
+    assert cat.entries.len() == 493u64
+    let i: u64 = 1u64
+    while i < cat.entries.len() {
+        assert cat.entries[i - 1u64].hash < cat.entries[i].hash
+        i += 1u64
+    }
+    let h_ls: u64 = content.id_hash(MOD_ID, "diamond_longsword")
+    assert catalog_is_oilable(cat, h_ls)
+    assert catalog_is_oilable(cat, prim.id_hash_full("minecraft:copper_sword"))
+    assert !catalog_is_oilable(cat, content.id_hash(MOD_ID, "cestus"))
+    assert !catalog_is_oilable(cat, content.id_hash(MOD_ID, "iron_longbow"))
+    assert catalog_ranged_ammo_kind(cat, content.id_hash(MOD_ID, "iron_longbow")) == 1u8
+    assert catalog_ranged_ammo_kind(cat, content.id_hash(MOD_ID, "iron_heavy_crossbow")) == 2u8
+    assert catalog_ranged_ammo_kind(cat, prim.id_hash_full("minecraft:bow")) == 1u8
+    assert catalog_is_ammo_fast(cat, content.id_hash(MOD_ID, "diamond_bolt"), true)
+    assert !catalog_is_ammo_fast(cat, content.id_hash(MOD_ID, "diamond_bolt"), false)
+    assert catalog_is_ammo_fast(cat, content.id_hash(MOD_ID, "copper_arrow"), false)
+    // Silver longbow should NOT inherit melee/throwing undead bonus; silver dagger MUST.
+    assert (combined_weapon_traits(ARCH_LONGBOW, MAT_SILVER) & TRAIT_BONUS_UNDEAD) == 0u64
+    assert (combined_weapon_traits(ARCH_DAGGER, MAT_SILVER) & TRAIT_BONUS_UNDEAD) != 0u64
+    // Aluminum longbow DOES inherit lightweight_2; lead inherits heavy_2.
+    assert (combined_weapon_traits(ARCH_LONGBOW, MAT_ALUMINUM) & TRAIT_LIGHTWEIGHT_2) != 0u64
+    assert (combined_weapon_traits(ARCH_LONGBOW, MAT_LEAD) & TRAIT_HEAVY_2) != 0u64
+}
+
+@budget(max_heap_allocs: 0)
+priv fn run_combat_math_zero_alloc() {
+    let cfg: SwConfig = config_default()
+    let base_facts: MeleeHitFacts = MeleeHitFacts {
+        attacker_offhand_occupied: false, attacker_riding: false,
+        attacker_yaw: 0.0f32, victim_yaw: 180.0f32,
+        victim_no_head: false, victim_no_chest: false, victim_no_legs: false, victim_no_feet: false,
+        victim_armor: 10.0f32, victim_undead: false,
+    }
+    // Backstab wrap-around across -180/+180.
+    assert is_backstab(175.0f32, -170.0f32)
+    assert is_backstab(0.0f32, 30.0f32)
+    assert !is_backstab(0.0f32, 31.0f32)
+    assert !is_backstab(0.0f32, 180.0f32)
+
+    let bf: MeleeHitFacts = base_facts
+    bf.attacker_yaw = 175.0f32
+    bf.victim_yaw = -175.0f32
+    let r_bs: MeleeDamageResult = compute_melee_damage(4.0f32, TRAIT_BONUS_BACKSTAB, bf, cfg)
+    assert approx(r_bs.damage, 12.0f32, 0.001f32) && r_bs.boosted
+
+    // Two-handed I (-50%) and II (-75%).
+    let tf: MeleeHitFacts = base_facts
+    tf.attacker_offhand_occupied = true
+    assert approx(compute_melee_damage(10.0f32, TRAIT_TWO_HANDED_1, tf, cfg).damage, 5.0f32, 0.001f32)
+    assert approx(compute_melee_damage(10.0f32, TRAIT_TWO_HANDED_2, tf, cfg).damage, 2.5f32, 0.001f32)
+    assert compute_two_handed_fatigue_amp(TRAIT_TWO_HANDED_1, 0u64, true) == 2i32
+    assert compute_two_handed_fatigue_amp(0u64, TRAIT_TWO_HANDED_2, true) == 3i32
+    assert compute_two_handed_fatigue_amp(TRAIT_TWO_HANDED_2, 0u64, false) == -1i32
+
+    // Unarmoured rapier (3x) and chestless katana (2x) and riding lance (2x) and undead mace (1.5x).
+    let uf: MeleeHitFacts = base_facts
+    uf.victim_no_head = true; uf.victim_no_chest = true; uf.victim_no_legs = true; uf.victim_no_feet = true
+    assert approx(compute_melee_damage(3.0f32, TRAIT_BONUS_UNARMOURED, uf, cfg).damage, 9.0f32, 0.001f32)
+    assert approx(compute_melee_damage(5.0f32, TRAIT_BONUS_CHEST, uf, cfg).damage, 10.0f32, 0.001f32)
+    assert approx(compute_melee_damage(6.0f32, TRAIT_BONUS_HEAD, uf, cfg).damage, 9.0f32, 0.001f32)
+    let rf: MeleeHitFacts = base_facts
+    rf.attacker_riding = true; rf.victim_undead = true
+    assert approx(compute_melee_damage(6.0f32, TRAIT_BONUS_RIDING, rf, cfg).damage, 12.0f32, 0.001f32)
+    assert approx(compute_melee_damage(6.0f32, TRAIT_BONUS_UNDEAD, rf, cfg).damage, 9.0f32, 0.001f32)
+
+    // Damage absorption & parry wear.
+    let (rem, wear): (f32, u32) = compute_damage_absorbed(10.0f32, 0.25f32)
+    assert approx(rem, 7.5f32, 0.001f32) && wear == 2u32
+    assert compute_parry_wear(6.9f32) == 7u32
+
+    // Reach, sweep, speed, armor pierce, oil, ranged, throwing.
+    assert compute_reach_bonus(TRAIT_REACH_1, cfg) == 1.0f64
+    assert compute_reach_bonus(TRAIT_REACH_2, cfg) == 2.0f64
+    assert compute_sweep_ratio(TRAIT_SWEEP_3, 10.0f32, cfg) > 0.89f64
+    assert approx(compute_oil_damage(10.0f32, OIL_UNDEAD, true, cfg), 12.0f32, 0.001f32)
+    assert approx(compute_oil_damage(10.0f32, OIL_UNDEAD_STRONG, true, cfg), 14.0f32, 0.001f32)
+    assert approx(compute_oil_damage(10.0f32, OIL_UNDEAD, false, cfg), 10.0f32, 0.001f32)
+    assert approx(compute_armor_pierce(10.0f32, 20.0f32, 0.0f32, 50.0f32), 6.5f32, 0.01f32)
+    assert approx(compute_longbow_speed(30i32), 1.25f32, 0.001f32)
+    assert compute_crossbow_load_ticks(0u64, 0u32) == 25i32
+    assert compute_crossbow_load_ticks(TRAIT_LIGHTWEIGHT_2, 1u32) == 15i32
+    assert compute_crossbow_aim_ticks(0u64, 3u32) == 4i32
+    assert compute_throwing_max_ammo(16u16, 2u32) == 24i32
+    assert compute_throwing_max_ammo(1u16, 2u32) == 3i32
+    assert compute_throwing_charge_ticks(10u16, TRAIT_LIGHTWEIGHT_2, 1u32) == 6i32
+    assert compute_quiver_icon_state(4u8, 4u8) == 3u8
+    assert compute_quiver_icon_state(7u8, 12u8) == 5u8
+}
+
+test "test_throwing_wear_and_anvil_merge" {
+    let w1: ThrowingWearResult = apply_throwing_wear(0i32, 60i32, 16i32, 62i32, true, 2i32)
+    assert w1.ammo_used == 1i32 && w1.damage == 0i32 && w1.broke_unit && !w1.remove_stack
+    let w2: ThrowingWearResult = apply_throwing_wear(15i32, 61i32, 16i32, 62i32, false, 2i32)
+    assert w2.ammo_used == 16i32 && w2.broke_unit && w2.remove_stack
+    let w3: ThrowingWearResult = apply_throwing_wear(15i32, 61i32, 16i32, 62i32, true, 2i32)
+    assert w3.ammo_used == 16i32 && !w3.remove_stack
+
+    // Anvil merge: left 10/16 (used 6, dmg 40) + right 4/16 (used 12, dmg 30), max_dmg 60 -> overflow breaks 1 -> 13/16 (used 3, dmg 10).
+    let .Some(am) = compute_anvil_throwing_merge(true, 6i32, 40i32, 12i32, 30i32, 16i32, 60i32, 5i32) else {
+        assert false; return
+    }
+    assert am.ammo_used == 3i32 && am.damage == 10i32 && am.xp_cost == 6i32
+    // Non-original or already-full left rejected.
+    assert compute_anvil_throwing_merge(false, 6i32, 0i32, 0i32, 0i32, 16i32, 60i32, 0i32).is_none()
+    assert compute_anvil_throwing_merge(true, 0i32, 0i32, 0i32, 0i32, 16i32, 60i32, 0i32).is_none()
+}
+
+test "test_oil_brewing_and_decapitate_tables" {
+    assert oil_brewing_output(OIL_NONE, prim.id_hash_full("minecraft:glistering_melon_slice")) == .Some(OIL_UNDEAD)
+    assert oil_brewing_output(OIL_UNDEAD, prim.id_hash_full("minecraft:fermented_spider_eye")) == .Some(OIL_NECROTIC)
+    assert oil_brewing_output(OIL_UNDEAD_STRONG, prim.id_hash_full("minecraft:fermented_spider_eye")) == .Some(OIL_NECROTIC_STRONG)
+    assert oil_brewing_output(OIL_ARTHROPOD, prim.id_hash_full("minecraft:fermented_spider_eye")) == .Some(OIL_CREEPER)
+    assert oil_brewing_output(OIL_ENDER, prim.id_hash_full("minecraft:fermented_spider_eye")) == .Some(OIL_AQUATIC)
+    assert oil_brewing_output(OIL_WITHER, prim.id_hash_full("minecraft:bone")) == .Some(OIL_WITHER_LONG)
+    assert oil_brewing_output(OIL_WITHER, prim.id_hash_full("minecraft:wither_skeleton_skull")) == .Some(OIL_WITHER_STRONG)
+    assert oil_brewing_output(OIL_UNDEAD, prim.id_hash_full("minecraft:glistering_melon_slice")).is_none()
+
+    assert decapitate_skull_for_entity(prim.id_hash_full("minecraft:blaze")) == content.id_hash(MOD_ID, "blaze_head")
+    assert decapitate_skull_for_entity(prim.id_hash_full("minecraft:pillager")) == content.id_hash(MOD_ID, "illager_head")
+    assert decapitate_skull_for_entity(prim.id_hash_full("minecraft:evoker")) == content.id_hash(MOD_ID, "illager_head")
+    assert decapitate_skull_for_entity(prim.id_hash_full("minecraft:witch")) == content.id_hash(MOD_ID, "witch_head")
+    assert decapitate_skull_for_entity(prim.id_hash_full("minecraft:creeper")) == prim.id_hash_full("minecraft:creeper_head")
+    assert decapitate_skull_for_entity(prim.id_hash_full("minecraft:cow")) == 0u64
+}
+
+test "test_config_and_snbt_codecs_fail_closed" {
+    let cfg: SwConfig = config_default()
+    cfg.quiver_hud_offset_x = -200i32
+    cfg.decapitate_pct = 40.0f32
+    cfg.disable_terrain_damage = true
+    let enc: [u8; 108] = config_encode(cfg)
+    assert config_decode(enc) == .Some(cfg)
+    // Truncated, bad magic, bad reserved bits, bad align, NaN float.
+    assert config_decode(enc[0u64..50u64]).is_none()
+    let bad: [u8; 108] = enc
+    bad[0u64] = 0u8
+    assert config_decode(bad).is_none()
+    let bad2: [u8; 108] = enc
+    bad2[8u64] = 99u8
+    assert config_decode(bad2).is_none()
+    let bad3: [u8; 108] = enc
+    wire.put_u32_le(mut bad3, 36u64, 0x7FC0_0000u32) // NaN
+    assert config_decode(bad3).is_none()
+
+    // SNBT round-trips (including double-quoted ITEM_TEXT_CUSTOM_DATA format).
+    let os: OilState = parse_oil_state("{\"sw_max\":20,\"sw_oil\":\"undead_strong\",\"sw_uses\":17}", cfg)
+    assert os.oil_id == OIL_UNDEAD_STRONG && os.uses == 17i32 && os.max_uses == 20i32
+    let ps: OilState = parse_oil_state("{\"sw_oil\":\"potion\",\"sw_potion\":\"minecraft:strong_poison\",\"sw_uses\":5}", cfg)
+    assert ps.oil_id == OIL_POTION && ps.potion_idx == 7u8 && ps.uses == 5i32
+    let hx: str = u64_to_hex16(0xDEAD_BEEF_CAFE_0123u64)
+    assert hex_to_u64(hx) == .Some(0xDEAD_BEEF_CAFE_0123u64)
+    assert hex_to_u64("zzzz").is_none()
+    let qm: QuiverMeta = parse_quiver_meta("{\"sw_collect\":1,\"sw_oh_hash\":\"deadbeefcafe0123\",\"sw_oh_slot\":12,\"sw_prio\":3}", 6u8)
+    assert qm.ammo_collect && qm.priority_slot == 3u8 && qm.moved_item_hash == 0xDEAD_BEEF_CAFE_0123u64 && qm.moved_slot == 12u8
+    // Out-of-range priority clamped cleanly to 0.
+    let qm2: QuiverMeta = parse_quiver_meta("{\"sw_prio\":99}", 4u8)
+    assert qm2.priority_slot == 0u8
+}
+
+test "test_protocol_roundtrip_and_spoof_rejection" {
+    let pkts: [C2sPacket; 6] = [
+        .OpenQuiver,
+        .CloseQuiver { session_id: 7u32 },
+        .QuiverClick { session_id: 7u32, area: QAREA_QUIVER, slot: 3u8, kind: .HotbarSwap { bar: 4u8 } },
+        .QuiverSetCollect { session_id: 7u32, enabled: true },
+        .QuiverSetPriority { session_id: 7u32, slot: 11u8 },
+        .QuiverDropCarried { session_id: 7u32, full_stack: false },
+    ]
+    let i: u64 = 0u64
+    while i < 6u64 {
+        let raw: Vec<u8> = encode_c2s(pkts[i])
+        assert decode_c2s(raw.view_of()) == .Some(pkts[i])
+        // Trailing byte rejected.
+        let bad: Vec<u8> = raw.clone()
+        bad.push(0u8)
+        assert decode_c2s(bad.view_of()).is_none()
+        i += 1u64
+    }
+    // Spoofed session_id=0, slot=99, hotbar=9, wrong version, empty.
+    let empty: [u8; 0] = []
+    assert decode_c2s(empty).is_none()
+    let s1: [u8; 2] = [99u8, 1u8]
+    assert decode_c2s(s1).is_none()
+    let s2: [u8; 6] = [1u8, 2u8, 0u8, 0u8, 0u8, 0u8]
+    assert decode_c2s(s2).is_none()
+    let s3: [u8; 10] = [1u8, 3u8, 1u8, 0u8, 0u8, 0u8, 0u8, 12u8, 0u8, 0u8]
+    assert decode_c2s(s3).is_none()
+    let s4: [u8; 10] = [1u8, 3u8, 1u8, 0u8, 0u8, 0u8, 1u8, 0u8, 4u8, 9u8]
+    assert decode_c2s(s4).is_none()
+
+    // S2C QuiverSync round-trip.
+    let m: QuiverMenuState = quiver_menu_new(3u8, 2u8)
+    m.meta.ammo_collect = true
+    m.meta.priority_slot = 5u8
+    m.quiver[5u64] = QStack { item_hash: prim.id_hash_full("minecraft:arrow"), meta_id: 42u32, count: 37u32, max_stack: 64u16, damage: 0u32, max_damage: 0u32 }
+    let sraw: Vec<u8> = encode_s2c(.QuiverSync { session_id: 9u32, open_now: true, state: move m })
+    let .Some(.QuiverSync { session_id, open_now, state }) = decode_s2c(sraw.view_of()) else {
+        assert false; return
+    }
+    assert session_id == 9u32 && open_now && state.capacity == 12u8 && state.meta.ammo_collect && state.meta.priority_slot == 5u8
+    assert state.quiver[5u64].count == 37u32 && state.quiver[5u64].meta_id == 42u32
+}
+
+test "test_quiver_randomized_conservation_fuzz" {
+    let cat: Catalog = build_catalog()
+    let h_arr: u64 = cat.h_mc_arrow
+    let h_tip: u64 = content.id_hash(MOD_ID, "tipped_iron_arrow")
+    let h_bolt: u64 = cat.h_bolt
+    let h_quiv: u64 = cat.quiver_hashes[1u64] // medium_arrow_quiver (6 slots)
+    let h_other_q: u64 = cat.quiver_hashes[0u64]
+    let h_stick: u64 = cat.h_mc_stick
+
+    let m: QuiverMenuState = quiver_menu_new(1u8, 0u8) // locked at hotbar slot 0
+    m.player[0u64] = QStack { item_hash: h_quiv, meta_id: 1u32, count: 1u32, max_stack: 1u16, damage: 0u32, max_damage: 0u32 }
+    m.player[1u64] = QStack { item_hash: h_arr, meta_id: 0u32, count: 50u32, max_stack: 64u16, damage: 0u32, max_damage: 0u32 }
+    m.player[2u64] = QStack { item_hash: h_arr, meta_id: 0u32, count: 30u32, max_stack: 64u16, damage: 0u32, max_damage: 0u32 }
+    m.player[3u64] = QStack { item_hash: h_tip, meta_id: 77u32, count: 20u32, max_stack: 64u16, damage: 0u32, max_damage: 0u32 }
+    m.player[4u64] = QStack { item_hash: h_tip, meta_id: 88u32, count: 15u32, max_stack: 64u16, damage: 0u32, max_damage: 0u32 }
+    m.player[5u64] = QStack { item_hash: h_bolt, meta_id: 0u32, count: 16u32, max_stack: 64u16, damage: 0u32, max_damage: 0u32 }
+    m.player[6u64] = QStack { item_hash: h_other_q, meta_id: 2u32, count: 1u32, max_stack: 1u16, damage: 0u32, max_damage: 0u32 }
+    m.player[10u64] = QStack { item_hash: h_stick, meta_id: 0u32, count: 12u32, max_stack: 64u16, damage: 0u32, max_damage: 0u32 }
+    m.quiver[0u64] = QStack { item_hash: h_arr, meta_id: 0u32, count: 40u32, max_stack: 64u16, damage: 0u32, max_damage: 0u32 }
+
+    let drops: Vec<QStack> = Vec.new<QStack>()
+    let rng: u64 = 0x1234_5678_9ABC_DEF0u64
+    let step: u64 = 0u64
+    while step < 1000u64 {
+        let r: u64 = rng_next_u64(mut rng)
+        let area: u8 = if (r & 1u64) == 0u64 { QAREA_QUIVER } else { QAREA_PLAYER }
+        let slot: u8 = if area == QAREA_QUIVER { ((r >> 1u64) % 8u64).to_u8() } else { ((r >> 1u64) % 38u64).to_u8() }
+        let kc: u64 = (r >> 8u64) % 9u64
+        let bar: u8 = ((r >> 16u64) % 9u64).to_u8()
+        let out: QClickOutcome = if kc == 8u64 {
+            quiver_drop_carried(mut m, ((r >> 24u64) & 1u64) == 0u64)
+        } else {
+            let kind: QClickKind = match kc {
+                0u64 => .Left,
+                1u64 => .Right,
+                2u64 => .ShiftClick,
+                3u64 => .PickupAllMatching,
+                4u64 => .HotbarSwap { bar },
+                5u64 => .DropOne,
+                6u64 => .DropAll,
+                _ => .OffhandSwap,
+            }
+            apply_quiver_click(mut m, cat, area, slot, kind, false, false, false)
+        }
+        if !qstack_is_empty(out.dropped) {
+            drops.push(out.dropped)
+        }
+        // Invariant 1: locked backing quiver NEVER moves.
+        assert m.player[0u64].item_hash == h_quiv && m.player[0u64].count == 1u32
+        // Invariant 2: NO bolts, sticks, or nested quivers ever enter the arrow quiver.
+        let qi: u64 = 0u64
+        while qi < 12u64 {
+            let qs: QStack = m.quiver[qi]
+            if qi >= 6u64 {
+                assert qstack_is_empty(qs)
+            } else if !qstack_is_empty(qs) {
+                assert qs.item_hash == h_arr || qs.item_hash == h_tip
+                assert qs.count <= 64u32
+            }
+            qi += 1u64
+        }
+        // Invariant 3: exact conservation of every (item_hash, meta_id) pair.
+        assert total_of(m, drops, h_arr, 0u32) == 120u32
+        assert total_of(m, drops, h_tip, 77u32) == 20u32
+        assert total_of(m, drops, h_tip, 88u32) == 15u32
+        assert total_of(m, drops, h_bolt, 0u32) == 16u32
+        assert total_of(m, drops, h_quiv, 1u32) == 1u32
+        assert total_of(m, drops, h_other_q, 2u32) == 1u32
+        assert total_of(m, drops, h_stick, 0u32) == 12u32
+        step += 1u64
+    }
+    // Refund cursor at close and re-check conservation.
+    let ov: QStack = quiver_refund_carried(mut m)
+    if !qstack_is_empty(ov) { drops.push(ov) }
+    assert qstack_is_empty(m.carried)
+    assert total_of(m, drops, h_arr, 0u32) == 120u32
+    assert total_of(m, drops, h_tip, 77u32) == 20u32
+    assert total_of(m, drops, h_tip, 88u32) == 15u32
+}
+
+test "test_hud_alignment_clamped_dual_res" {
+    let (x1, y1): (i32, i32) = align_hud_pos(ALIGN_BOTTOM_CENTER, -146i32, -2i32, 40i32, 22i32, 640i32, 360i32)
+    assert x1 >= 0i32 && x1 + 40i32 <= 640i32 && y1 >= 0i32 && y1 + 22i32 <= 360i32
+    // 3440x1440 at guiScale 3 -> 1146x480 logical.
+    let (x2, y2): (i32, i32) = align_hud_pos(ALIGN_BOTTOM_CENTER, 120i32, -2i32, 52i32, 22i32, 1146i32, 480i32)
+    assert x2 >= 0i32 && x2 + 52i32 <= 1146i32 && y2 >= 0i32 && y2 + 22i32 <= 480i32
+    // Extreme offset clamps cleanly inside viewport.
+    let (x3, y3): (i32, i32) = align_hud_pos(ALIGN_TOP_LEFT, -400i32, -400i32, 40i32, 22i32, 640i32, 360i32)
+    assert x3 == 0i32 && y3 == 0i32
+}
+
+test "test_combat_math_zero_alloc" {
+    run_combat_math_zero_alloc()
+}

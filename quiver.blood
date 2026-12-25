@@ -1,0 +1,571 @@
+namespace spartanweaponry
+
+// Pure, strictly item-conserving Quiver container model and click engine.
+// Supports 4/6/9/12 ammo slots, 36 player slots (0..8 hotbar, 9..35 main),
+// 1 offhand slot (index 36 in `QuiverMenuState.player`, mapped to MC slot 40),
+// a locked backing-quiver slot, ammo-only filtering, zero self-nesting,
+// full `meta_id` preservation, and safe cursor refund on close/death/leave.
+
+/// Compact value-type item stack used in the quiver engine and wire protocol.
+@derive(Copy, Eq)
+pub struct QStack {
+    /// Full 64-bit `xxh64("ns:path", 0)` (`0` when empty).
+    pub item_hash: u64
+    /// Interned `meta_id` (`0` when plain).
+    pub meta_id: u32
+    /// Item count (`0` when empty, `1..=99`).
+    pub count: u32
+    /// Maximum stack size (`1..=99`).
+    pub max_stack: u16
+    /// Current durability damage.
+    pub damage: u32
+    /// Maximum durability (`0` when undamageable).
+    pub max_damage: u32
+}
+
+/// Returns an empty `QStack`.
+@budget(max_heap_allocs: 0)
+pub fn qstack_empty() -> QStack {
+    QStack { item_hash: 0u64, meta_id: 0u32, count: 0u32, max_stack: 64u16, damage: 0u32, max_damage: 0u32 }
+}
+
+/// Returns `true` when `s` is empty.
+@budget(max_heap_allocs: 0)
+pub fn qstack_is_empty(s: QStack) -> bool {
+    s.item_hash == 0u64 || s.count == 0u32
+}
+
+/// Returns `true` when `a` and `b` are non-empty and share exact `(item_hash, meta_id)` identity.
+@budget(max_heap_allocs: 0)
+pub fn qstack_same(a: QStack, b: QStack) -> bool {
+    !qstack_is_empty(a) && !qstack_is_empty(b) && a.item_hash == b.item_hash && a.meta_id == b.meta_id
+}
+
+/// Returns the clamped effective max stack size (`1..=99`).
+@budget(max_heap_allocs: 0)
+pub fn qstack_cap(s: QStack) -> u32 {
+    if s.max_stack == 0u16 { 64u32 }
+    else if s.max_stack > 99u16 { 99u32 }
+    else { s.max_stack.to_u32() }
+}
+
+/// Converts a `QStack` into a `marrow.StackHandle`.
+@budget(max_heap_allocs: 0)
+pub fn qstack_to_handle(s: QStack) -> marrow.StackHandle {
+    if qstack_is_empty(s) {
+        return marrow.stack_handle_empty()
+    }
+    marrow.StackHandle {
+        key: resource.key_from_bits(s.item_hash)
+        amount: s.count.to_i64()
+        aux_val: s.meta_id.to_u64()
+    }
+}
+
+/// Converts a `marrow.StackHandle` and optional `ItemDetails` into a `QStack`.
+@budget(max_heap_allocs: 0)
+pub fn qstack_from_handle(h: marrow.StackHandle, max_stack: u32, damage: u32, max_damage: u32) -> QStack {
+    if marrow.stack_handle_is_empty(h) || h.amount <= 0i64 {
+        return qstack_empty()
+    }
+    let cnt: u32 = if h.amount > 99i64 { 99u32 } else { h.amount.to_u32() }
+    let mid_raw: u32 = (h.aux_val & 0xFFFF_FFFFu64).to_u32()
+    let mid: u32 = if mid_raw == META_INVALID { 0u32 } else { mid_raw }
+    let ms: u16 = if max_stack == 0u32 { 64u16 } else if max_stack > 99u32 { 99u16 } else { max_stack.to_u16() }
+    QStack { item_hash: h.key.bits, meta_id: mid, count: cnt, max_stack: ms, damage, max_damage }
+}
+
+/// Slot-click target inside `QuiverScreen`.
+/// - `area == 0`: quiver slot `0..capacity`
+/// - `area == 1`: player slot `0..36` (`0..8` hotbar, `9..35` main) or `36` (offhand = MC slot 40)
+pub const QAREA_QUIVER: u8 = 0u8
+/// Player inventory / offhand area discriminant.
+pub const QAREA_PLAYER: u8 = 1u8
+/// Index of offhand inside `QuiverMenuState.player` (`0..=36`).
+pub const QPLAYER_OFFHAND: u64 = 36u64
+/// Total player slots mirrored in `QuiverMenuState` (`36` main + `1` offhand).
+pub const QPLAYER_COUNT: u64 = 37u64
+
+/// Click action kind validated by the server.
+@derive(Copy, Eq)
+pub enum QClickKind {
+    /// Primary left-click (pickup / place / merge / swap).
+    Left
+    /// Secondary right-click (split half / place one / swap).
+    Right
+    /// Shift-click quick-move between quiver and player inventory.
+    ShiftClick
+    /// Double-click gather matching stacks onto cursor (or slot).
+    PickupAllMatching
+    /// Hotbar number-key swap (`0..=8`).
+    HotbarSwap { bar: u8 }
+    /// Drop one item from the slot.
+    DropOne
+    /// Drop the entire slot stack.
+    DropAll
+    /// Swap with offhand (`F`).
+    OffhandSwap
+}
+
+/// Location where an open quiver is stored on the player.
+@derive(Copy, Eq)
+pub enum QuiverLoc {
+    /// Player inventory slot (`0..35` or `40` offhand).
+    PlayerSlot { slot: u16 }
+    /// Optional `accessories.api.v1` slot.
+    Accessory { slot_hash: u64, index: u32 }
+}
+
+/// Full mutable state of one open quiver menu (used on server and mirrored to client).
+pub struct QuiverMenuState {
+    /// Quiver catalog index (`0..8`).
+    pub quiver_idx: u8
+    /// Active slot capacity (`4`, `6`, `9`, or `12`).
+    pub capacity: u8
+    /// True for bolt quiver, false for arrow quiver.
+    pub is_bolt: bool
+    /// Locked player-array index (`0..=36`, or `255` when stored in `accessories`).
+    pub locked_player_idx: u8
+    /// Quiver metadata (`ammo_collect`, `priority_slot`, `moved_*`).
+    pub meta: QuiverMeta
+    /// Quiver ammo slots (`0..capacity` active).
+    pub quiver: [QStack; 12]
+    /// Player inventory (`0..35`) + offhand (`36`).
+    pub player: [QStack; 37]
+    /// Cursor-carried stack (refunded on close/death/disconnect).
+    pub carried: QStack
+}
+
+/// Creates an empty `QuiverMenuState` for `quiver_idx`.
+pub fn quiver_menu_new(quiver_idx: u8, locked_player_idx: u8) -> QuiverMenuState {
+    let qs: QuiverSpec = quiver_spec(quiver_idx)
+    let e: QStack = qstack_empty()
+    QuiverMenuState {
+        quiver_idx: qs.idx
+        capacity: qs.slots
+        is_bolt: qs.is_bolt
+        locked_player_idx
+        meta: quiver_meta_default()
+        quiver: [e; 12]
+        player: [e; 37]
+        carried: e
+    }
+}
+
+/// Outcome of a single `apply_quiver_click`.
+@derive(Copy, Eq)
+pub struct QClickOutcome {
+    /// True if any slot or cursor changed.
+    pub changed: bool
+    /// Optional stack to drop into the world (empty when nothing was dropped).
+    pub dropped: QStack
+}
+
+/// Returns the number of non-empty slots in `slots[0..capacity]`.
+@budget(max_heap_allocs: 0)
+pub fn quiver_non_empty_count(slots: [QStack; 12], capacity: u8) -> u8 {
+    let cap: u64 = if capacity.to_u64() > QUIVER_MAX_SLOTS { QUIVER_MAX_SLOTS } else { capacity.to_u64() }
+    let n: u8 = 0u8
+    let i: u64 = 0u64
+    while i < cap {
+        if !qstack_is_empty(slots[i]) { n += 1u8 }
+        i += 1u64
+    }
+    n
+}
+
+/// Returns total ammo item count across `slots[0..capacity]`.
+@budget(max_heap_allocs: 0)
+pub fn quiver_total_ammo(slots: [QStack; 12], capacity: u8) -> u32 {
+    let cap: u64 = if capacity.to_u64() > QUIVER_MAX_SLOTS { QUIVER_MAX_SLOTS } else { capacity.to_u64() }
+    let total: u32 = 0u32
+    let i: u64 = 0u64
+    while i < cap {
+        if !qstack_is_empty(slots[i]) { total += slots[i].count }
+        i += 1u64
+    }
+    total
+}
+
+/// Inserts `incoming` into `slots[0..capacity]` (trying `priority_slot` first, then merging, then empty).
+/// Returns the uninserted remainder (strictly conserving total count).
+@budget(max_heap_allocs: 0)
+pub fn quiver_insert_ammo(mut slots: [QStack; 12], capacity: u8, priority_slot: u8, incoming: QStack) -> QStack {
+    if qstack_is_empty(incoming) {
+        return qstack_empty()
+    }
+    let cap: u64 = if capacity.to_u64() > QUIVER_MAX_SLOTS { QUIVER_MAX_SLOTS } else { capacity.to_u64() }
+    let rem: QStack = incoming
+    let max_c: u32 = qstack_cap(rem)
+    let prio: u64 = if priority_slot.to_u64() < cap { priority_slot.to_u64() } else { 0u64 }
+
+    // 1. Try priority slot first (matches upstream `placeAmmoIntoQuiver`).
+    if cap > 0u64 {
+        let cur: QStack = slots[prio]
+        if qstack_is_empty(cur) {
+            let take: u32 = if rem.count > max_c { max_c } else { rem.count }
+            let placed: QStack = rem
+            placed.count = take
+            slots[prio] = placed
+            rem.count -= take
+            if rem.count == 0u32 { return qstack_empty() }
+        } else if qstack_same(cur, rem) && cur.count < max_c {
+            let room: u32 = max_c - cur.count
+            let take: u32 = if rem.count > room { room } else { rem.count }
+            cur.count += take
+            slots[prio] = cur
+            rem.count -= take
+            if rem.count == 0u32 { return qstack_empty() }
+        }
+    }
+    // 2. Merge into existing matching slots.
+    let i: u64 = 0u64
+    while i < cap && rem.count > 0u32 {
+        let cur: QStack = slots[i]
+        if qstack_same(cur, rem) && cur.count < max_c {
+            let room: u32 = max_c - cur.count
+            let take: u32 = if rem.count > room { room } else { rem.count }
+            cur.count += take
+            slots[i] = cur
+            rem.count -= take
+        }
+        i += 1u64
+    }
+    // 3. Fill empty slots.
+    let j: u64 = 0u64
+    while j < cap && rem.count > 0u32 {
+        if qstack_is_empty(slots[j]) {
+            let take: u32 = if rem.count > max_c { max_c } else { rem.count }
+            let placed: QStack = rem
+            placed.count = take
+            slots[j] = placed
+            rem.count -= take
+        }
+        j += 1u64
+    }
+    if rem.count == 0u32 { qstack_empty() } else { rem }
+}
+
+/// Extracts the first non-empty stack from `slots[0..capacity]`, checking `priority_slot` first.
+@budget(max_heap_allocs: 0)
+pub fn quiver_extract_priority(mut slots: [QStack; 12], capacity: u8, priority_slot: u8) -> QStack {
+    let cap: u64 = if capacity.to_u64() > QUIVER_MAX_SLOTS { QUIVER_MAX_SLOTS } else { capacity.to_u64() }
+    if cap == 0u64 { return qstack_empty() }
+    let prio: u64 = if priority_slot.to_u64() < cap { priority_slot.to_u64() } else { 0u64 }
+    if !qstack_is_empty(slots[prio]) {
+        let out: QStack = slots[prio]
+        slots[prio] = qstack_empty()
+        return out
+    }
+    let i: u64 = 0u64
+    while i < cap {
+        if !qstack_is_empty(slots[i]) {
+            let out: QStack = slots[i]
+            slots[i] = qstack_empty()
+            return out
+        }
+        i += 1u64
+    }
+    qstack_empty()
+}
+
+@budget(max_heap_allocs: 0)
+priv fn insert_into_player_range(mut player: [QStack; 37], locked: u8, start: u64, end: u64, incoming: QStack) -> QStack {
+    if qstack_is_empty(incoming) { return qstack_empty() }
+    let rem: QStack = incoming
+    let max_c: u32 = qstack_cap(rem)
+    // Merge pass.
+    let i: u64 = start
+    while i < end && rem.count > 0u32 {
+        if i != locked.to_u64() {
+            let cur: QStack = player[i]
+            if qstack_same(cur, rem) && cur.count < max_c {
+                let room: u32 = max_c - cur.count
+                let take: u32 = if rem.count > room { room } else { rem.count }
+                cur.count += take
+                player[i] = cur
+                rem.count -= take
+            }
+        }
+        i += 1u64
+    }
+    // Empty pass.
+    let j: u64 = start
+    while j < end && rem.count > 0u32 {
+        if j != locked.to_u64() && qstack_is_empty(player[j]) {
+            let take: u32 = if rem.count > max_c { max_c } else { rem.count }
+            let placed: QStack = rem
+            placed.count = take
+            player[j] = placed
+            rem.count -= take
+        }
+        j += 1u64
+    }
+    if rem.count == 0u32 { qstack_empty() } else { rem }
+}
+
+/// Refunds `m.carried` into `m.player[0..36]` (skipping the locked slot) and returns any overflow to drop in-world.
+@budget(max_heap_allocs: 0)
+pub fn quiver_refund_carried(mut m: QuiverMenuState) -> QStack {
+    if qstack_is_empty(m.carried) {
+        return qstack_empty()
+    }
+    let rem: QStack = insert_into_player_range(mut m.player, m.locked_player_idx, 0u64, 36u64, m.carried)
+    m.carried = qstack_empty()
+    rem
+}
+
+@budget(max_heap_allocs: 0)
+priv fn slot_get(m: QuiverMenuState, area: u8, idx: u64) -> QStack {
+    if area == QAREA_QUIVER { m.quiver[idx] } else { m.player[idx] }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn slot_set(mut m: QuiverMenuState, area: u8, idx: u64, v: QStack) {
+    let clean: QStack = if qstack_is_empty(v) { qstack_empty() } else { v }
+    if area == QAREA_QUIVER { m.quiver[idx] = clean } else { m.player[idx] = clean }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn slot_valid(m: QuiverMenuState, area: u8, idx: u64) -> bool {
+    if area == QAREA_QUIVER {
+        idx < m.capacity.to_u64() && idx < QUIVER_MAX_SLOTS
+    } else if area == QAREA_PLAYER {
+        idx < QPLAYER_COUNT && idx != m.locked_player_idx.to_u64()
+    } else {
+        false
+    }
+}
+
+/// Applies one validated click to `m` while strictly preserving total item counts and `meta_id`s.
+/// `allow_in_quiver` indicates whether `carried` (or the clicked/swapped item) passes the quiver's ammo filter;
+/// we pass `cat` and also an explicit `extra_ammo_ok` flag for tag-matched third-party arrows/bolts.
+@budget(max_heap_allocs: 0)
+pub fn apply_quiver_click(
+    mut m: QuiverMenuState,
+    cat: Catalog,
+    area: u8,
+    slot_idx: u8,
+    kind: QClickKind,
+    carried_tag_ok: bool,
+    slot_tag_ok: bool,
+    swap_tag_ok: bool,
+) -> QClickOutcome {
+    let noop: QClickOutcome = QClickOutcome { changed: false, dropped: qstack_empty() }
+    let idx: u64 = slot_idx.to_u64()
+    if !slot_valid(m, area, idx) {
+        return noop
+    }
+    let cur: QStack = slot_get(m, area, idx)
+    let car: QStack = m.carried
+    let is_q: bool = area == QAREA_QUIVER
+
+    let car_ok_q: bool = qstack_is_empty(car) || catalog_is_ammo_fast(cat, car.item_hash, m.is_bolt) || carried_tag_ok
+    let cur_ok_q: bool = qstack_is_empty(cur) || catalog_is_ammo_fast(cat, cur.item_hash, m.is_bolt) || slot_tag_ok
+
+    // Never allow any quiver inside a quiver (defense-in-depth against self-nesting).
+    let car_is_quiver: bool = !qstack_is_empty(car) && (catalog_lookup(cat, car.item_hash) is .Some(.Quiver { .. }))
+    let cur_is_quiver: bool = !qstack_is_empty(cur) && (catalog_lookup(cat, cur.item_hash) is .Some(.Quiver { .. }))
+
+    match kind {
+        .Left => {
+            if qstack_is_empty(car) {
+                if qstack_is_empty(cur) { return noop }
+                m.carried = cur
+                slot_set(mut m, area, idx, qstack_empty())
+                return QClickOutcome { changed: true, dropped: qstack_empty() }
+            }
+            if is_q && (!car_ok_q || car_is_quiver) {
+                return noop
+            }
+            if qstack_is_empty(cur) {
+                slot_set(mut m, area, idx, car)
+                m.carried = qstack_empty()
+                return QClickOutcome { changed: true, dropped: qstack_empty() }
+            }
+            if qstack_same(cur, car) {
+                let cap: u32 = qstack_cap(cur)
+                if cur.count >= cap { return noop }
+                let room: u32 = cap - cur.count
+                let take: u32 = if car.count > room { room } else { car.count }
+                cur.count += take
+                car.count -= take
+                slot_set(mut m, area, idx, cur)
+                m.carried = if car.count == 0u32 { qstack_empty() } else { car }
+                return QClickOutcome { changed: true, dropped: qstack_empty() }
+            }
+            slot_set(mut m, area, idx, car)
+            m.carried = cur
+            QClickOutcome { changed: true, dropped: qstack_empty() }
+        },
+        .Right => {
+            if qstack_is_empty(car) {
+                if qstack_is_empty(cur) { return noop }
+                let take: u32 = (cur.count + 1u32) / 2u32
+                let picked: QStack = cur
+                picked.count = take
+                cur.count -= take
+                m.carried = picked
+                slot_set(mut m, area, idx, cur)
+                return QClickOutcome { changed: true, dropped: qstack_empty() }
+            }
+            if is_q && (!car_ok_q || car_is_quiver) {
+                return noop
+            }
+            if qstack_is_empty(cur) {
+                let one: QStack = car
+                one.count = 1u32
+                car.count -= 1u32
+                slot_set(mut m, area, idx, one)
+                m.carried = if car.count == 0u32 { qstack_empty() } else { car }
+                return QClickOutcome { changed: true, dropped: qstack_empty() }
+            }
+            if qstack_same(cur, car) {
+                let cap: u32 = qstack_cap(cur)
+                if cur.count >= cap { return noop }
+                cur.count += 1u32
+                car.count -= 1u32
+                slot_set(mut m, area, idx, cur)
+                m.carried = if car.count == 0u32 { qstack_empty() } else { car }
+                return QClickOutcome { changed: true, dropped: qstack_empty() }
+            }
+            slot_set(mut m, area, idx, car)
+            m.carried = cur
+            QClickOutcome { changed: true, dropped: qstack_empty() }
+        },
+        .ShiftClick => {
+            if qstack_is_empty(cur) { return noop }
+            if is_q {
+                // Quiver -> hotbar first, then main inventory.
+                let rem1: QStack = insert_into_player_range(mut m.player, m.locked_player_idx, 0u64, 9u64, cur)
+                let rem2: QStack = insert_into_player_range(mut m.player, m.locked_player_idx, 9u64, 36u64, rem1)
+                if rem2.count == cur.count { return noop }
+                slot_set(mut m, area, idx, rem2)
+                return QClickOutcome { changed: true, dropped: qstack_empty() }
+            }
+            // Player -> quiver if valid ammo; else swap between main and hotbar.
+            if cur_ok_q && !cur_is_quiver {
+                let rem: QStack = quiver_insert_ammo(mut m.quiver, m.capacity, m.meta.priority_slot, cur)
+                if rem.count != cur.count {
+                    slot_set(mut m, area, idx, rem)
+                    return QClickOutcome { changed: true, dropped: qstack_empty() }
+                }
+            }
+            if idx < 9u64 {
+                let rem: QStack = insert_into_player_range(mut m.player, m.locked_player_idx, 9u64, 36u64, cur)
+                if rem.count == cur.count { return noop }
+                slot_set(mut m, area, idx, rem)
+                return QClickOutcome { changed: true, dropped: qstack_empty() }
+            }
+            if idx < 36u64 {
+                let rem: QStack = insert_into_player_range(mut m.player, m.locked_player_idx, 0u64, 9u64, cur)
+                if rem.count == cur.count { return noop }
+                slot_set(mut m, area, idx, rem)
+                return QClickOutcome { changed: true, dropped: qstack_empty() }
+            }
+            noop
+        },
+        .PickupAllMatching => {
+            // If cursor is empty (rapid merge-then-pickup within 250ms), treat as a normal left-click pickup!
+            if qstack_is_empty(car) {
+                if qstack_is_empty(cur) { return noop }
+                m.carried = cur
+                slot_set(mut m, area, idx, qstack_empty())
+                return QClickOutcome { changed: true, dropped: qstack_empty() }
+            }
+            let cap: u32 = qstack_cap(car)
+            if car.count >= cap { return noop }
+            let changed: bool = false
+            let qcap: u64 = if m.capacity.to_u64() > QUIVER_MAX_SLOTS { QUIVER_MAX_SLOTS } else { m.capacity.to_u64() }
+            let qi: u64 = 0u64
+            while qi < qcap && car.count < cap {
+                let s: QStack = m.quiver[qi]
+                if qstack_same(s, car) {
+                    let room: u32 = cap - car.count
+                    let take: u32 = if s.count > room { room } else { s.count }
+                    car.count += take
+                    s.count -= take
+                    m.quiver[qi] = if s.count == 0u32 { qstack_empty() } else { s }
+                    changed = true
+                }
+                qi += 1u64
+            }
+            let pi: u64 = 0u64
+            while pi < 36u64 && car.count < cap {
+                if pi != m.locked_player_idx.to_u64() {
+                    let s: QStack = m.player[pi]
+                    if qstack_same(s, car) {
+                        let room: u32 = cap - car.count
+                        let take: u32 = if s.count > room { room } else { s.count }
+                        car.count += take
+                        s.count -= take
+                        m.player[pi] = if s.count == 0u32 { qstack_empty() } else { s }
+                        changed = true
+                    }
+                }
+                pi += 1u64
+            }
+            m.carried = car
+            QClickOutcome { changed, dropped: qstack_empty() }
+        },
+        .HotbarSwap { bar } => {
+            if bar > 8u8 || bar == m.locked_player_idx { return noop }
+            let bi: u64 = bar.to_u64()
+            if !is_q && bi == idx { return noop }
+            let hs: QStack = m.player[bi]
+            if qstack_is_empty(cur) && qstack_is_empty(hs) { return noop }
+            if is_q && !qstack_is_empty(hs) {
+                let hs_is_q: bool = catalog_lookup(cat, hs.item_hash) is .Some(.Quiver { .. })
+                let hs_ok: bool = catalog_is_ammo_fast(cat, hs.item_hash, m.is_bolt) || swap_tag_ok
+                if !hs_ok || hs_is_q { return noop }
+            }
+            slot_set(mut m, area, idx, hs)
+            m.player[bi] = cur
+            QClickOutcome { changed: true, dropped: qstack_empty() }
+        },
+        .OffhandSwap => {
+            if m.locked_player_idx.to_u64() == QPLAYER_OFFHAND { return noop }
+            if !is_q && idx == QPLAYER_OFFHAND { return noop }
+            let os: QStack = m.player[QPLAYER_OFFHAND]
+            if qstack_is_empty(cur) && qstack_is_empty(os) { return noop }
+            if is_q && !qstack_is_empty(os) {
+                let os_is_q: bool = catalog_lookup(cat, os.item_hash) is .Some(.Quiver { .. })
+                let os_ok: bool = catalog_is_ammo_fast(cat, os.item_hash, m.is_bolt) || swap_tag_ok
+                if !os_ok || os_is_q { return noop }
+            }
+            slot_set(mut m, area, idx, os)
+            m.player[QPLAYER_OFFHAND] = cur
+            QClickOutcome { changed: true, dropped: qstack_empty() }
+        },
+        .DropOne => {
+            if qstack_is_empty(cur) { return noop }
+            let d: QStack = cur
+            d.count = 1u32
+            cur.count -= 1u32
+            slot_set(mut m, area, idx, cur)
+            QClickOutcome { changed: true, dropped: d }
+        },
+        .DropAll => {
+            if qstack_is_empty(cur) { return noop }
+            slot_set(mut m, area, idx, qstack_empty())
+            QClickOutcome { changed: true, dropped: cur }
+        },
+    }
+}
+
+/// Drops one or all items from `m.carried` (backdrop click outside the quiver panel).
+@budget(max_heap_allocs: 0)
+pub fn quiver_drop_carried(mut m: QuiverMenuState, full_stack: bool) -> QClickOutcome {
+    if qstack_is_empty(m.carried) {
+        return QClickOutcome { changed: false, dropped: qstack_empty() }
+    }
+    if full_stack || m.carried.count <= 1u32 {
+        let d: QStack = m.carried
+        m.carried = qstack_empty()
+        return QClickOutcome { changed: true, dropped: d }
+    }
+    let d: QStack = m.carried
+    d.count = 1u32
+    m.carried.count -= 1u32
+    QClickOutcome { changed: true, dropped: d }
+}
