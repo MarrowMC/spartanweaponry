@@ -1,8 +1,8 @@
 {
   "version": 1,
   "id": "03_demo_audio_720p",
-  "title": "Spartan Weaponry Demo Capture & Silent OpenAL Soft Audio Proof",
-  "description": "Single-launch (no relaunch) 1280x720 scenario recording real gameplay sounds via --audio-wav and sequential frames for the demo video.",
+  "title": "Spartan Weaponry Full-Parity Demo & Silent OpenAL Soft Audio Proof",
+  "description": "Single-launch 1280x720 gameplay showcase recording real SFX via --audio-wav and sequential frames for spartanweaponry-demo.webm/.mp4.",
   "mods": [
     "spartanweaponry"
   ],
@@ -281,7 +281,47 @@
       "path": "/act",
       "body": {
         "type": "cmd",
-        "text": "/setblock -5 65 2 spartanweaponry:blaze_head[facing=north]"
+        "text": "/gamerule mob_griefing true"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/fill -20 63 -28 20 63 12 minecraft:smooth_stone"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/fill -5 64 2 4 64 2 minecraft:polished_andesite"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/fill -5 64 4 4 67 4 minecraft:stone_bricks"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/setblock -4 64 2 minecraft:note_block"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/setblock -5 65 2 spartanweaponry:blaze_head[rotation=15]"
       }
     },
     {
@@ -297,7 +337,7 @@
       "path": "/act",
       "body": {
         "type": "cmd",
-        "text": "/setblock -4 65 2 spartanweaponry:enderman_head[facing=north]"
+        "text": "/setblock -4 65 2 spartanweaponry:enderman_head[rotation=0]"
       }
     },
     {
@@ -345,7 +385,7 @@
       "path": "/act",
       "body": {
         "type": "cmd",
-        "text": "/setblock -1 65 2 spartanweaponry:zombified_piglin_head[facing=north]"
+        "text": "/setblock -1 65 2 spartanweaponry:zombified_piglin_head[rotation=1]"
       }
     },
     {
@@ -361,7 +401,7 @@
       "path": "/act",
       "body": {
         "type": "cmd",
-        "text": "/setblock 0 65 2 spartanweaponry:husk_head[facing=north]"
+        "text": "/setblock 0 65 2 spartanweaponry:husk_head[rotation=14]"
       }
     },
     {
@@ -377,7 +417,7 @@
       "path": "/act",
       "body": {
         "type": "cmd",
-        "text": "/setblock 1 65 2 spartanweaponry:stray_skull[facing=north]"
+        "text": "/setblock 1 65 2 spartanweaponry:stray_skull[rotation=0]"
       }
     },
     {
@@ -393,7 +433,7 @@
       "path": "/act",
       "body": {
         "type": "cmd",
-        "text": "/setblock 2 65 2 spartanweaponry:drowned_head[facing=north]"
+        "text": "/setblock 2 65 2 spartanweaponry:drowned_head[rotation=2]"
       }
     },
     {
@@ -409,7 +449,7 @@
       "path": "/act",
       "body": {
         "type": "cmd",
-        "text": "/setblock 3 65 2 spartanweaponry:illager_head[facing=north]"
+        "text": "/setblock 3 65 2 spartanweaponry:illager_head[rotation=15]"
       }
     },
     {
@@ -425,7 +465,7 @@
       "path": "/act",
       "body": {
         "type": "cmd",
-        "text": "/setblock 4 65 2 spartanweaponry:witch_head[facing=north]"
+        "text": "/setblock 4 65 2 spartanweaponry:witch_head[rotation=1]"
       }
     },
     {
@@ -434,6 +474,46 @@
       "body": {
         "type": "cmd",
         "text": "/setblock 4 66 3 spartanweaponry:witch_wall_head[facing=north]"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/fill -2 64 -20 2 67 -20 minecraft:oak_planks"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/fill 6 64 -16 8 66 -16 minecraft:oak_planks"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/fill 5 63 -16 9 63 -11 minecraft:oak_planks"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/setblock -8 64 -10 minecraft:brewing_stand"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/data merge block -8 64 -10 {Fuel:20b,Items:[{Slot:0b,id:\"spartanweaponry:weapon_oil\",count:1},{Slot:3b,id:\"minecraft:glistering_melon_slice\",count:1}]}"
       }
     },
     {
@@ -465,7 +545,7 @@
       "path": "/act",
       "body": {
         "type": "cmd",
-        "text": "/item replace entity @p hotbar.3 with spartanweaponry:diamond_longbow 1"
+        "text": "/item replace entity @p hotbar.3 with spartanweaponry:diamond_boomerang 1"
       }
     },
     {
@@ -473,7 +553,7 @@
       "path": "/act",
       "body": {
         "type": "cmd",
-        "text": "/item replace entity @p hotbar.4 with spartanweaponry:iron_heavy_crossbow 1"
+        "text": "/item replace entity @p hotbar.4 with spartanweaponry:diamond_javelin[minecraft:enchantments={\"minecraft:loyalty\":3,\"spartanweaponry:incendiary\":1}] 1"
       }
     },
     {
@@ -481,7 +561,7 @@
       "path": "/act",
       "body": {
         "type": "cmd",
-        "text": "/item replace entity @p hotbar.5 with spartanweaponry:medium_arrow_quiver 1"
+        "text": "/item replace entity @p hotbar.5 with spartanweaponry:iron_heavy_crossbow 1"
       }
     },
     {
@@ -489,7 +569,7 @@
       "path": "/act",
       "body": {
         "type": "cmd",
-        "text": "/item replace entity @p hotbar.6 with minecraft:arrow 48"
+        "text": "/item replace entity @p hotbar.6 with spartanweaponry:diamond_longbow 1"
       }
     },
     {
@@ -497,7 +577,7 @@
       "path": "/act",
       "body": {
         "type": "cmd",
-        "text": "/item replace entity @p hotbar.7 with spartanweaponry:tipped_iron_arrow[minecraft:potion_contents={potion:\"minecraft:poison\"}] 16"
+        "text": "/item replace entity @p hotbar.7 with spartanweaponry:dynamite 4"
       }
     },
     {
@@ -505,7 +585,23 @@
       "path": "/act",
       "body": {
         "type": "cmd",
-        "text": "/item replace entity @p inventory.0 with spartanweaponry:bolt 16"
+        "text": "/item replace entity @p hotbar.8 with spartanweaponry:medium_arrow_quiver[minecraft:custom_data={sw_collect:1,sw_prio:0}] 1"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p inventory.0 with spartanweaponry:spectral_bolt 8"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p inventory.1 with spartanweaponry:explosive_arrow 4"
       }
     },
     {
@@ -530,11 +626,11 @@
       "body": {
         "type": "teleport",
         "pos": [
-          -3,
+          0,
           64.8,
-          -2.5
+          -3.2
         ],
-        "yaw": -18,
+        "yaw": 0,
         "pitch": 5,
         "dim": 0
       }
@@ -597,21 +693,6 @@
     },
     {
       "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "teleport",
-        "pos": [
-          -1,
-          64.8,
-          -2.8
-        ],
-        "yaw": -6,
-        "pitch": 5,
-        "dim": 0
-      }
-    },
-    {
-      "method": "POST",
       "path": "/wait",
       "body": {
         "ticks": 2
@@ -640,6 +721,29 @@
     },
     {
       "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/time set midnight"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          -2.5,
+          64.8,
+          -1.2
+        ],
+        "yaw": 14,
+        "pitch": 5,
+        "dim": 0
+      }
+    },
+    {
+      "method": "POST",
       "path": "/wait",
       "body": {
         "ticks": 2
@@ -665,21 +769,6 @@
       "expect_status": 200,
       "expect_content_type": "image/png",
       "save": "frame_0007.png"
-    },
-    {
-      "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "teleport",
-        "pos": [
-          1,
-          64.8,
-          -2.8
-        ],
-        "yaw": 6,
-        "pitch": 5,
-        "dim": 0
-      }
     },
     {
       "method": "POST",
@@ -741,15 +830,64 @@
       "method": "POST",
       "path": "/act",
       "body": {
+        "type": "cmd",
+        "text": "/time set 6000"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/spartanweaponry applyOil @p spartanweaponry:undead_strong"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p armor.head with spartanweaponry:enderman_head 1"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
         "type": "teleport",
         "pos": [
           0,
-          64.8,
-          -3.2
+          64,
+          -3.5
         ],
-        "yaw": 0,
-        "pitch": 5,
+        "yaw": 160,
+        "pitch": 6,
         "dim": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "F5",
+        "action": "tap"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 2
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "F5",
+        "action": "tap"
       }
     },
     {
@@ -793,14 +931,6 @@
       "expect_status": 200,
       "expect_content_type": "image/png",
       "save": "frame_0014.png"
-    },
-    {
-      "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "cmd",
-        "text": "/spartanweaponry applyOil @p spartanweaponry:undead_strong"
-      }
     },
     {
       "method": "POST",
@@ -860,6 +990,22 @@
     },
     {
       "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p armor.head with spartanweaponry:witch_head 1"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "select_hotbar",
+        "slot": 1
+      }
+    },
+    {
+      "method": "POST",
       "path": "/wait",
       "body": {
         "ticks": 2
@@ -916,32 +1062,6 @@
     },
     {
       "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "key",
-        "key": "KeyI",
-        "action": "tap"
-      }
-    },
-    {
-      "method": "POST",
-      "path": "/wait",
-      "body": {
-        "ticks": 4
-      }
-    },
-    {
-      "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "mouse_move",
-        "x": 10,
-        "y": 10,
-        "space": "gui"
-      }
-    },
-    {
-      "method": "POST",
       "path": "/wait",
       "body": {
         "ticks": 2
@@ -967,6 +1087,68 @@
       "expect_status": 200,
       "expect_content_type": "image/png",
       "save": "frame_0024.png"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "F5",
+        "action": "tap"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 2
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p armor.head with minecraft:air"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/summon minecraft:husk 0.5 64 -10.0 {NoAI:1b,PersistenceRequired:1b,Health:40f,attributes:[{id:\"minecraft:max_health\",base:40d}],Tags:[\"d_h1\"]}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          0.5,
+          64,
+          -8
+        ],
+        "yaw": 180,
+        "pitch": 52,
+        "dim": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "select_hotbar",
+        "slot": 2
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 26
+      }
     },
     {
       "method": "POST",
@@ -1001,9 +1183,9 @@
       "path": "/act",
       "body": {
         "type": "click",
-        "x": 356,
-        "y": 232,
-        "button": 0,
+        "x": 320,
+        "y": 180,
+        "button": 1,
         "action": "tap",
         "space": "gui"
       }
@@ -1038,18 +1220,6 @@
     },
     {
       "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "click",
-        "x": 277,
-        "y": 142,
-        "button": 0,
-        "action": "tap",
-        "space": "gui"
-      }
-    },
-    {
-      "method": "POST",
       "path": "/wait",
       "body": {
         "ticks": 2
@@ -1075,18 +1245,6 @@
       "expect_status": 200,
       "expect_content_type": "image/png",
       "save": "frame_0030.png"
-    },
-    {
-      "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "click",
-        "x": 277,
-        "y": 142,
-        "button": 1,
-        "action": "tap",
-        "space": "gui"
-      }
     },
     {
       "method": "POST",
@@ -1120,12 +1278,30 @@
       "method": "POST",
       "path": "/act",
       "body": {
-        "type": "click",
-        "x": 295,
-        "y": 142,
-        "button": 0,
-        "action": "tap",
-        "space": "gui"
+        "type": "teleport",
+        "pos": [
+          0.5,
+          64,
+          -8
+        ],
+        "yaw": 180,
+        "pitch": 10,
+        "dim": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "select_hotbar",
+        "slot": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 16
       }
     },
     {
@@ -1161,8 +1337,8 @@
       "path": "/act",
       "body": {
         "type": "click",
-        "x": 374,
-        "y": 232,
+        "x": 320,
+        "y": 180,
         "button": 0,
         "action": "tap",
         "space": "gui"
@@ -1198,18 +1374,6 @@
     },
     {
       "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "click",
-        "x": 313,
-        "y": 142,
-        "button": 0,
-        "action": "tap",
-        "space": "gui"
-      }
-    },
-    {
-      "method": "POST",
       "path": "/wait",
       "body": {
         "ticks": 2
@@ -1238,18 +1402,6 @@
     },
     {
       "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "click",
-        "x": 221,
-        "y": 140,
-        "button": 0,
-        "action": "tap",
-        "space": "gui"
-      }
-    },
-    {
-      "method": "POST",
       "path": "/wait",
       "body": {
         "ticks": 2
@@ -1264,6 +1416,37 @@
     },
     {
       "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/kill @e[tag=d_h1]"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          0.5,
+          64,
+          -6
+        ],
+        "yaw": 180,
+        "pitch": 0,
+        "dim": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "select_hotbar",
+        "slot": 3
+      }
+    },
+    {
+      "method": "POST",
       "path": "/wait",
       "body": {
         "ticks": 2
@@ -1275,28 +1458,6 @@
       "expect_status": 200,
       "expect_content_type": "image/png",
       "save": "frame_0040.png"
-    },
-    {
-      "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "click",
-        "x": 287,
-        "y": 134,
-        "button": 0,
-        "action": "tap",
-        "space": "gui"
-      }
-    },
-    {
-      "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "mouse_move",
-        "x": 10,
-        "y": 10,
-        "space": "gui"
-      }
     },
     {
       "method": "POST",
@@ -1325,6 +1486,18 @@
       "expect_status": 200,
       "expect_content_type": "image/png",
       "save": "frame_0042.png"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "down",
+        "space": "gui"
+      }
     },
     {
       "method": "POST",
@@ -1370,15 +1543,6 @@
     },
     {
       "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "key",
-        "key": "Escape",
-        "action": "tap"
-      }
-    },
-    {
-      "method": "POST",
       "path": "/wait",
       "body": {
         "ticks": 2
@@ -1390,6 +1554,18 @@
       "expect_status": 200,
       "expect_content_type": "image/png",
       "save": "frame_0046.png"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "up",
+        "space": "gui"
+      }
     },
     {
       "method": "POST",
@@ -1418,29 +1594,6 @@
       "expect_status": 200,
       "expect_content_type": "image/png",
       "save": "frame_0048.png"
-    },
-    {
-      "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "teleport",
-        "pos": [
-          0,
-          64,
-          -4
-        ],
-        "yaw": 180,
-        "pitch": -8,
-        "dim": 0
-      }
-    },
-    {
-      "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "select_hotbar",
-        "slot": 3
-      }
     },
     {
       "method": "POST",
@@ -1500,21 +1653,9 @@
     },
     {
       "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "click",
-        "x": 320,
-        "y": 180,
-        "button": 1,
-        "action": "down",
-        "space": "gui"
-      }
-    },
-    {
-      "method": "POST",
       "path": "/wait",
       "body": {
-        "ticks": 3
+        "ticks": 2
       }
     },
     {
@@ -1528,7 +1669,7 @@
       "method": "POST",
       "path": "/wait",
       "body": {
-        "ticks": 3
+        "ticks": 2
       }
     },
     {
@@ -1542,7 +1683,7 @@
       "method": "POST",
       "path": "/wait",
       "body": {
-        "ticks": 3
+        "ticks": 2
       }
     },
     {
@@ -1556,7 +1697,7 @@
       "method": "POST",
       "path": "/wait",
       "body": {
-        "ticks": 3
+        "ticks": 2
       }
     },
     {
@@ -1570,7 +1711,7 @@
       "method": "POST",
       "path": "/wait",
       "body": {
-        "ticks": 3
+        "ticks": 2
       }
     },
     {
@@ -1584,7 +1725,7 @@
       "method": "POST",
       "path": "/wait",
       "body": {
-        "ticks": 3
+        "ticks": 2
       }
     },
     {
@@ -1598,7 +1739,7 @@
       "method": "POST",
       "path": "/wait",
       "body": {
-        "ticks": 3
+        "ticks": 2
       }
     },
     {
@@ -1612,7 +1753,7 @@
       "method": "POST",
       "path": "/wait",
       "body": {
-        "ticks": 3
+        "ticks": 2
       }
     },
     {
@@ -1624,9 +1765,25 @@
     },
     {
       "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/summon minecraft:husk 0.5 64 -14.0 {NoAI:1b,PersistenceRequired:1b,Health:40f,attributes:[{id:\"minecraft:max_health\",base:40d}],Tags:[\"d_h2\"]}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "select_hotbar",
+        "slot": 4
+      }
+    },
+    {
+      "method": "POST",
       "path": "/wait",
       "body": {
-        "ticks": 3
+        "ticks": 2
       }
     },
     {
@@ -1640,7 +1797,7 @@
       "method": "POST",
       "path": "/wait",
       "body": {
-        "ticks": 3
+        "ticks": 2
       }
     },
     {
@@ -1658,7 +1815,7 @@
         "x": 320,
         "y": 180,
         "button": 1,
-        "action": "up",
+        "action": "down",
         "space": "gui"
       }
     },
@@ -1734,14 +1891,6 @@
     },
     {
       "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "select_hotbar",
-        "slot": 4
-      }
-    },
-    {
-      "method": "POST",
       "path": "/wait",
       "body": {
         "ticks": 2
@@ -1753,6 +1902,18 @@
       "expect_status": 200,
       "expect_content_type": "image/png",
       "save": "frame_0068.png"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "up",
+        "space": "gui"
+      }
     },
     {
       "method": "POST",
@@ -1784,21 +1945,9 @@
     },
     {
       "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "click",
-        "x": 320,
-        "y": 180,
-        "button": 1,
-        "action": "down",
-        "space": "gui"
-      }
-    },
-    {
-      "method": "POST",
       "path": "/wait",
       "body": {
-        "ticks": 3
+        "ticks": 2
       }
     },
     {
@@ -1812,7 +1961,7 @@
       "method": "POST",
       "path": "/wait",
       "body": {
-        "ticks": 3
+        "ticks": 2
       }
     },
     {
@@ -1826,7 +1975,7 @@
       "method": "POST",
       "path": "/wait",
       "body": {
-        "ticks": 3
+        "ticks": 2
       }
     },
     {
@@ -1840,7 +1989,7 @@
       "method": "POST",
       "path": "/wait",
       "body": {
-        "ticks": 3
+        "ticks": 2
       }
     },
     {
@@ -1854,7 +2003,7 @@
       "method": "POST",
       "path": "/wait",
       "body": {
-        "ticks": 3
+        "ticks": 2
       }
     },
     {
@@ -1868,7 +2017,7 @@
       "method": "POST",
       "path": "/wait",
       "body": {
-        "ticks": 3
+        "ticks": 2
       }
     },
     {
@@ -1880,9 +2029,17 @@
     },
     {
       "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "select_hotbar",
+        "slot": 5
+      }
+    },
+    {
+      "method": "POST",
       "path": "/wait",
       "body": {
-        "ticks": 3
+        "ticks": 2
       }
     },
     {
@@ -1896,7 +2053,7 @@
       "method": "POST",
       "path": "/wait",
       "body": {
-        "ticks": 3
+        "ticks": 2
       }
     },
     {
@@ -1905,6 +2062,18 @@
       "expect_status": 200,
       "expect_content_type": "image/png",
       "save": "frame_0078.png"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "down",
+        "space": "gui"
+      }
     },
     {
       "method": "POST",
@@ -1936,6 +2105,104 @@
     },
     {
       "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0081.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0082.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0083.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0084.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0085.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0086.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0087.png"
+    },
+    {
+      "method": "POST",
       "path": "/act",
       "body": {
         "type": "click",
@@ -1958,148 +2225,7 @@
       "path": "/screenshot?stage=final",
       "expect_status": 200,
       "expect_content_type": "image/png",
-      "save": "frame_0081.png"
-    },
-    {
-      "method": "POST",
-      "path": "/wait",
-      "body": {
-        "ticks": 2
-      }
-    },
-    {
-      "method": "GET",
-      "path": "/screenshot?stage=final",
-      "expect_status": 200,
-      "expect_content_type": "image/png",
-      "save": "frame_0082.png"
-    },
-    {
-      "method": "POST",
-      "path": "/wait",
-      "body": {
-        "ticks": 2
-      }
-    },
-    {
-      "method": "GET",
-      "path": "/screenshot?stage=final",
-      "expect_status": 200,
-      "expect_content_type": "image/png",
-      "save": "frame_0083.png"
-    },
-    {
-      "method": "POST",
-      "path": "/wait",
-      "body": {
-        "ticks": 2
-      }
-    },
-    {
-      "method": "GET",
-      "path": "/screenshot?stage=final",
-      "expect_status": 200,
-      "expect_content_type": "image/png",
-      "save": "frame_0084.png"
-    },
-    {
-      "method": "POST",
-      "path": "/wait",
-      "body": {
-        "ticks": 2
-      }
-    },
-    {
-      "method": "GET",
-      "path": "/screenshot?stage=final",
-      "expect_status": 200,
-      "expect_content_type": "image/png",
-      "save": "frame_0085.png"
-    },
-    {
-      "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "teleport",
-        "pos": [
-          0.5,
-          64,
-          -8
-        ],
-        "yaw": 180,
-        "pitch": 55,
-        "dim": 0
-      }
-    },
-    {
-      "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "cmd",
-        "text": "/summon minecraft:husk 0.5 64 -10.0 {NoAI:1b,PersistenceRequired:1b,Rotation:[180f,0f]}"
-      }
-    },
-    {
-      "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "select_hotbar",
-        "slot": 2
-      }
-    },
-    {
-      "method": "POST",
-      "path": "/wait",
-      "body": {
-        "ticks": 2
-      }
-    },
-    {
-      "method": "GET",
-      "path": "/screenshot?stage=final",
-      "expect_status": 200,
-      "expect_content_type": "image/png",
-      "save": "frame_0086.png"
-    },
-    {
-      "method": "POST",
-      "path": "/wait",
-      "body": {
-        "ticks": 2
-      }
-    },
-    {
-      "method": "GET",
-      "path": "/screenshot?stage=final",
-      "expect_status": 200,
-      "expect_content_type": "image/png",
-      "save": "frame_0087.png"
-    },
-    {
-      "method": "POST",
-      "path": "/wait",
-      "body": {
-        "ticks": 2
-      }
-    },
-    {
-      "method": "GET",
-      "path": "/screenshot?stage=final",
-      "expect_status": 200,
-      "expect_content_type": "image/png",
       "save": "frame_0088.png"
-    },
-    {
-      "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "click",
-        "x": 320,
-        "y": 180,
-        "button": 1,
-        "action": "tap",
-        "space": "gui"
-      }
     },
     {
       "method": "POST",
@@ -2145,6 +2271,18 @@
     },
     {
       "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "down",
+        "space": "gui"
+      }
+    },
+    {
+      "method": "POST",
       "path": "/wait",
       "body": {
         "ticks": 2
@@ -2187,36 +2325,6 @@
     },
     {
       "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "teleport",
-        "pos": [
-          0.5,
-          64,
-          -8
-        ],
-        "yaw": 180,
-        "pitch": 10,
-        "dim": 0
-      }
-    },
-    {
-      "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "select_hotbar",
-        "slot": 0
-      }
-    },
-    {
-      "method": "POST",
-      "path": "/wait",
-      "body": {
-        "ticks": 14
-      }
-    },
-    {
-      "method": "POST",
       "path": "/wait",
       "body": {
         "ticks": 2
@@ -2245,18 +2353,6 @@
     },
     {
       "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "click",
-        "x": 320,
-        "y": 180,
-        "button": 0,
-        "action": "tap",
-        "space": "gui"
-      }
-    },
-    {
-      "method": "POST",
       "path": "/wait",
       "body": {
         "ticks": 2
@@ -2268,6 +2364,18 @@
       "expect_status": 200,
       "expect_content_type": "image/png",
       "save": "frame_0097.png"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "up",
+        "space": "gui"
+      }
     },
     {
       "method": "POST",
@@ -2341,63 +2449,6 @@
     },
     {
       "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "key",
-        "key": "Slash",
-        "action": "tap"
-      }
-    },
-    {
-      "method": "POST",
-      "path": "/wait",
-      "body": {
-        "ticks": 2
-      }
-    },
-    {
-      "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "type_text",
-        "text": "swconfig"
-      }
-    },
-    {
-      "method": "POST",
-      "path": "/wait",
-      "body": {
-        "frames": 2
-      }
-    },
-    {
-      "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "key",
-        "key": "Enter",
-        "action": "tap"
-      }
-    },
-    {
-      "method": "POST",
-      "path": "/wait",
-      "body": {
-        "ticks": 4
-      }
-    },
-    {
-      "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "mouse_move",
-        "x": 10,
-        "y": 10,
-        "space": "gui"
-      }
-    },
-    {
-      "method": "POST",
       "path": "/wait",
       "body": {
         "ticks": 2
@@ -2409,6 +2460,37 @@
       "expect_status": 200,
       "expect_content_type": "image/png",
       "save": "frame_0103.png"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/kill @e[tag=d_h2]"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          0.5,
+          64,
+          -8
+        ],
+        "yaw": 180,
+        "pitch": -2,
+        "dim": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "select_hotbar",
+        "slot": 6
+      }
     },
     {
       "method": "POST",
@@ -2440,9 +2522,21 @@
     },
     {
       "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "down",
+        "space": "gui"
+      }
+    },
+    {
+      "method": "POST",
       "path": "/wait",
       "body": {
-        "ticks": 2
+        "ticks": 3
       }
     },
     {
@@ -2456,7 +2550,7 @@
       "method": "POST",
       "path": "/wait",
       "body": {
-        "ticks": 2
+        "ticks": 3
       }
     },
     {
@@ -2468,31 +2562,9 @@
     },
     {
       "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "click",
-        "x": 320,
-        "y": 104,
-        "button": 0,
-        "action": "tap",
-        "space": "gui"
-      }
-    },
-    {
-      "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "mouse_move",
-        "x": 10,
-        "y": 10,
-        "space": "gui"
-      }
-    },
-    {
-      "method": "POST",
       "path": "/wait",
       "body": {
-        "ticks": 2
+        "ticks": 3
       }
     },
     {
@@ -2506,7 +2578,7 @@
       "method": "POST",
       "path": "/wait",
       "body": {
-        "ticks": 2
+        "ticks": 3
       }
     },
     {
@@ -2520,7 +2592,7 @@
       "method": "POST",
       "path": "/wait",
       "body": {
-        "ticks": 2
+        "ticks": 3
       }
     },
     {
@@ -2534,7 +2606,7 @@
       "method": "POST",
       "path": "/wait",
       "body": {
-        "ticks": 2
+        "ticks": 3
       }
     },
     {
@@ -2548,7 +2620,7 @@
       "method": "POST",
       "path": "/wait",
       "body": {
-        "ticks": 2
+        "ticks": 3
       }
     },
     {
@@ -2560,21 +2632,9 @@
     },
     {
       "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "click",
-        "x": 388,
-        "y": 269,
-        "button": 0,
-        "action": "tap",
-        "space": "gui"
-      }
-    },
-    {
-      "method": "POST",
       "path": "/wait",
       "body": {
-        "ticks": 2
+        "ticks": 3
       }
     },
     {
@@ -2588,7 +2648,7 @@
       "method": "POST",
       "path": "/wait",
       "body": {
-        "ticks": 2
+        "ticks": 3
       }
     },
     {
@@ -2597,6 +2657,18 @@
       "expect_status": 200,
       "expect_content_type": "image/png",
       "save": "frame_0114.png"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "up",
+        "space": "gui"
+      }
     },
     {
       "method": "POST",
@@ -2625,21 +2697,6 @@
       "expect_status": 200,
       "expect_content_type": "image/png",
       "save": "frame_0116.png"
-    },
-    {
-      "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "teleport",
-        "pos": [
-          0,
-          65,
-          -3
-        ],
-        "yaw": 0,
-        "pitch": 6,
-        "dim": 0
-      }
     },
     {
       "method": "POST",
@@ -2724,6 +2781,1337 @@
       "expect_status": 200,
       "expect_content_type": "image/png",
       "save": "frame_0122.png"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          7.5,
+          64,
+          -9.5
+        ],
+        "yaw": 180,
+        "pitch": -5,
+        "dim": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "select_hotbar",
+        "slot": 7
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0123.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0124.png"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "tap",
+        "space": "gui"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0125.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0126.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0127.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0128.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0129.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0130.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0131.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0132.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0133.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0134.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0135.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0136.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0137.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0138.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0139.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0140.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0141.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0142.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0143.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0144.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0145.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0146.png"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          -8.5,
+          64,
+          -6
+        ],
+        "yaw": 0,
+        "pitch": 10,
+        "dim": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "select_hotbar",
+        "slot": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/summon minecraft:item -8.5 64.2 -6.0 {Item:{id:\"minecraft:arrow\",count:16},PickupDelay:0s}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/summon minecraft:item -8.5 64.2 -6.0 {Item:{id:\"spartanweaponry:diamond_arrow\",count:8},PickupDelay:0s}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0147.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0148.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0149.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0150.png"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "KeyI",
+        "action": "tap"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "mouse_move",
+        "x": 10,
+        "y": 10,
+        "space": "gui"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0151.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0152.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0153.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0154.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0155.png"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "Escape",
+        "action": "tap"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "KeyE",
+        "action": "tap"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "mouse_move",
+        "x": 392,
+        "y": 247,
+        "space": "gui"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0156.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0157.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0158.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0159.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0160.png"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "mouse_move",
+        "x": 248,
+        "y": 247,
+        "space": "gui"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0161.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0162.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0163.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0164.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0165.png"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "Escape",
+        "action": "tap"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/data merge block -8 64 -10 {BrewTime:2s}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 6
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          -7.5,
+          64,
+          -8.2
+        ],
+        "yaw": 180,
+        "pitch": 38,
+        "dim": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "select_hotbar",
+        "slot": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "tap",
+        "space": "gui"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "mouse_move",
+        "x": 296,
+        "y": 156,
+        "space": "gui"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0166.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0167.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0168.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0169.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0170.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0171.png"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "Escape",
+        "action": "tap"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "Slash",
+        "action": "tap"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "type_text",
+        "text": "swconfig"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 2
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "Enter",
+        "action": "tap"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "mouse_move",
+        "x": 10,
+        "y": 10,
+        "space": "gui"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0172.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0173.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0174.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0175.png"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 104,
+        "button": 0,
+        "action": "tap",
+        "space": "gui"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "mouse_move",
+        "x": 10,
+        "y": 10,
+        "space": "gui"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0176.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0177.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0178.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0179.png"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 408,
+        "y": 104,
+        "button": 0,
+        "action": "tap",
+        "space": "gui"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "mouse_move",
+        "x": 10,
+        "y": 10,
+        "space": "gui"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0180.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0181.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0182.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0183.png"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 388,
+        "y": 269,
+        "button": 0,
+        "action": "tap",
+        "space": "gui"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          0,
+          64.8,
+          -3.2
+        ],
+        "yaw": 0,
+        "pitch": 5,
+        "dim": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0184.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0185.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0186.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0187.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0188.png"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "frame_0189.png"
     }
   ],
   "assertions": [

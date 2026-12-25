@@ -1,19 +1,7 @@
 {
   "variants": {
-    "facing=north": {
-      "model": "spartanweaponry:block/witch_wall_head"
-    },
-    "facing=east": {
-      "model": "spartanweaponry:block/witch_wall_head",
-      "y": 90
-    },
-    "facing=south": {
-      "model": "spartanweaponry:block/witch_wall_head",
-      "y": 180
-    },
-    "facing=west": {
-      "model": "spartanweaponry:block/witch_wall_head",
-      "y": 270
+    "": {
+      "model": "minecraft:block/skull"
     }
   }
 }

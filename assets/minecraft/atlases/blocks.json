@@ -2,21 +2,6 @@
   "sources": [
     {
       "type": "minecraft:single",
-      "resource": "minecraft:entity/blaze/blaze",
-      "sprite": "spartanweaponry:block/skull_blaze"
-    },
-    {
-      "type": "minecraft:single",
-      "resource": "minecraft:entity/enderman/enderman",
-      "sprite": "spartanweaponry:block/skull_enderman"
-    },
-    {
-      "type": "minecraft:single",
-      "resource": "minecraft:entity/enderman/enderman_eyes",
-      "sprite": "spartanweaponry:block/skull_enderman_eyes"
-    },
-    {
-      "type": "minecraft:single",
       "resource": "minecraft:entity/spider/spider",
       "sprite": "spartanweaponry:block/skull_spider"
     },
@@ -29,46 +14,6 @@
       "type": "minecraft:single",
       "resource": "minecraft:entity/spider/spider_eyes",
       "sprite": "spartanweaponry:block/skull_spider_eyes"
-    },
-    {
-      "type": "minecraft:single",
-      "resource": "minecraft:entity/piglin/zombified_piglin",
-      "sprite": "spartanweaponry:block/skull_zombified_piglin"
-    },
-    {
-      "type": "minecraft:single",
-      "resource": "minecraft:entity/zombie/husk",
-      "sprite": "spartanweaponry:block/skull_husk"
-    },
-    {
-      "type": "minecraft:single",
-      "resource": "minecraft:entity/skeleton/stray",
-      "sprite": "spartanweaponry:block/skull_stray"
-    },
-    {
-      "type": "minecraft:single",
-      "resource": "minecraft:entity/skeleton/stray_overlay",
-      "sprite": "spartanweaponry:block/skull_stray_overlay"
-    },
-    {
-      "type": "minecraft:single",
-      "resource": "minecraft:entity/zombie/drowned",
-      "sprite": "spartanweaponry:block/skull_drowned"
-    },
-    {
-      "type": "minecraft:single",
-      "resource": "minecraft:entity/zombie/drowned_outer_layer",
-      "sprite": "spartanweaponry:block/skull_drowned_outer"
-    },
-    {
-      "type": "minecraft:single",
-      "resource": "minecraft:entity/illager/pillager",
-      "sprite": "spartanweaponry:block/skull_illager"
-    },
-    {
-      "type": "minecraft:single",
-      "resource": "minecraft:entity/witch/witch",
-      "sprite": "spartanweaponry:block/skull_witch"
     },
     {
       "type": "minecraft:directory",

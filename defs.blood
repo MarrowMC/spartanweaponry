@@ -1,11 +1,14 @@
 namespace spartanweaponry
 
-// Declarative `MCNT` v1 content registration for Spartan Weaponry:
+// Declarative `MCNT` v1 + `MEXT` v1 content registration for Spartan Weaponry:
 // - 3 creative tabs (`basic`, `modded`, `arrows_bolts`) linked by `id_hash`
-// - 20 blocks (10 floor + 10 wall mob heads with exact shapes and `PUSH_POPPED`)
+// - 20 blocks (10 floor + 10 wall mob heads; 8 pairs on `BLOCK_BASE_SKULL`/`WALL_SKULL` + `MSKL`,
+//   2 spider pairs on 3D cuboid models pending `SKULL_PRESET_SPIDER` for UV `(32, 4)`)
 // - 486 items (6 basic, 324 tiered melee, 4 club/cestus, 36 ranged, 72 throwing,
 //   11 arrows, 9 bolts, 8 quivers, 4 quiver parts, 1 dynamite, 1 weapon_oil, 10 heads)
-// - 1 mob effect (`ender_disruption`)
+// - 18 projectile entities (`MENB` v2 + `MPRJ`: 10 canonical upstream IDs + 8 material-textured
+//   arrow/bolt IDs so every arrow and bolt renders its exact texture and base damage)
+// - 1 mob effect (`ender_disruption`, `EFF_FLAG_PREVENT_TELEPORT`)
 // - 3 particles (`damage_boosted`, `damage_reduced`, `oil_damage_boosted`)
 // - 20 sound events (matching `assets/spartanweaponry/sounds.json`)
 // - 1 keybind (`access_quiver`, default `GLFW_KEY_I` = 73)
@@ -42,6 +45,78 @@ priv fn plain_item_def(max_stack: u16, rarity: u8, category: u8, flags: u32) -> 
     }
 }
 
+priv fn proj_entity_def(width: f32, height: f32, update_interval: u8, fire_immune: bool) -> content.EntityDef {
+    let flags: u32 = content.ENT_NON_LIVING | content.ENT_SUMMONABLE | content.ENT_SAVEABLE | content.ENT_NO_SHADOW
+        | (if fire_immune { content.ENT_FIRE_IMMUNE } else { 0u32 })
+    content.EntityDef {
+        id_hash: 0u64
+        name_off: 0u32
+        name_len: 0u32
+        width
+        height
+        eye_height: height * 0.5f32
+        max_hp: 1.0f32
+        move_speed: 0.0f32
+        attack_dmg: 0.0f32
+        armor: 0.0f32
+        tracking_range: 4u16
+        update_interval
+        spawn_group: content.SPAWN_MISC
+        flags
+        model_id: 0u32
+    }
+}
+
+priv fn register_arrow_entity(
+    mut b: content.ContentPackBuilder,
+    path: str,
+    default_item: str,
+    tex_name: str,
+    base_damage: f32,
+    fire_immune: bool,
+) {
+    content.ContentPackBuilder.add_entity(mut b, MOD_ID, path, proj_entity_def(0.5f32, 0.5f32, 20u8, fire_immune))
+    let tex: str = "spartanweaponry:textures/entity/projectiles/${tex_name}.png"
+    let _ = content.ContentPackBuilder.set_entity_arrow(
+        mut b, MOD_ID, path,
+        content.id_hash(MOD_ID, default_item),
+        base_damage,
+        0u64,
+        tex,
+        0.6f32,
+        0u8,
+    )
+}
+
+priv fn register_thrown_entity(
+    mut b: content.ContentPackBuilder,
+    path: str,
+    default_item: str,
+    hit_sound: str,
+    render_mode: u8,
+    render_scale: f32,
+    spin_deg: f32,
+    flags: u8,
+) {
+    content.ContentPackBuilder.add_entity(mut b, MOD_ID, path, proj_entity_def(0.5f32, 0.5f32, 10u8, false))
+    let _ = content.ContentPackBuilder.set_entity_thrown_weapon(
+        mut b, MOD_ID, path,
+        content.id_hash(MOD_ID, default_item),
+        2.0f32,
+        content.id_hash(MOD_ID, hit_sound),
+        render_mode,
+        render_scale,
+        0.6f32,
+        spin_deg,
+        flags,
+    )
+    content.ContentPackBuilder.set_entity_projectile_extra(
+        mut b, MOD_ID, path, "",
+        render_mode, 0u16, 0.6f32, 0.5f32, spin_deg,
+        content.id_hash(MOD_ID, "thrown_weapon_player"),
+    )
+}
+
 priv fn register_weapon_item(
     mut b: content.ContentPackBuilder,
     path: str,
@@ -50,6 +125,7 @@ priv fn register_weapon_item(
 ) {
     let a: ArchetypeSpec = archetype_spec(arch_id)
     let m: MaterialSpec = material_spec(mat_id)
+    let ct: u64 = combined_weapon_traits(arch_id, mat_id)
     let tab: str = if m.modded { "modded" } else { "basic" }
     let flags: u32 = if m.fireproof { content.ITEM_FIREPROOF } else { 0u32 }
     let ex: content.ItemExtras = content.item_extras_empty()
@@ -57,18 +133,32 @@ priv fn register_weapon_item(
 
     if a.wtype == WTYPE_RANGED {
         let dur: u32 = if arch_id == ARCH_LONGBOW { m.durability * 2u32 } else { m.durability }
-        let d: content.ItemDef = plain_item_def(1u16, content.RARITY_COMMON, content.ITEM_BOW, flags)
+        let rflags: u32 = flags | content.ITEM_CONSUME_USE_CLIENT
+        let d: content.ItemDef = plain_item_def(1u16, content.RARITY_COMMON, content.ITEM_BOW, rflags)
         d.durability = dur
         d.enchantability = m.enchantability
         ex.continuous_use_ticks = USE_DURATION_HOLD
+        ex.flags = ex.flags | content.MITX_FLAG_EXPLICIT_START_USE
+        let e2: content.ItemExt2Spec = content.item_ext2_empty()
         if arch_id == ARCH_LONGBOW {
             ex.use_anim = content.USE_ANIM_BOW
+            e2.item_base = content.ITEM_BASE_BOW
+            e2.ref_id = "minecraft:arrows"
+            e2.proj_range = 20u16
+            e2.draw_ticks = 25u16
+            e2.velocity_mult = 1.25f32
         } else {
             ex.use_anim = content.USE_ANIM_CROSSBOW
             ex.flags = ex.flags | content.MITX_FLAG_NO_REEQUIP_ANIM
+            e2.item_base = content.ITEM_BASE_CROSSBOW
+            e2.ref_id = "spartanweaponry:bolts"
+            e2.proj_range = 16u16
+            e2.draw_ticks = 25u16
+            e2.velocity_mult = 1.43f32
         }
         content.ContentPackBuilder.add_item_in_tab(mut b, MOD_ID, path, d, MOD_ID, tab)
         let _ = content.ContentPackBuilder.set_item_extras(mut b, MOD_ID, path, ex)
+        content.ContentPackBuilder.set_item_ext2(mut b, MOD_ID, path, e2)
         return
     }
 
@@ -82,15 +172,23 @@ priv fn register_weapon_item(
     d.harvest_tier = m.harvest_tier
     ex.flags = ex.flags | content.MITX_FLAG_NO_CREATIVE_DESTROY
 
+    let e2: content.ItemExt2Spec = content.item_ext2_empty()
+    let has_e2: bool = false
+
     if a.wtype == WTYPE_THROWING {
         let qdur: u32 = m.durability / 4u32
         d.durability = if qdur < 1u32 { 1u32 } else { qdur }
         d.mining_speed = if a.bladed { 1.5f32 } else { 1.0f32 }
+        d.flags = d.flags | content.ITEM_CONSUME_USE_CLIENT
         ex.continuous_use_ticks = USE_DURATION_HOLD
         ex.use_anim = content.USE_ANIM_TRIDENT
         // Per-ammo melee wear is handled in `on_combat_damage` so breaking 1 unit does not destroy the whole stack.
-        ex.flags = ex.flags | content.MITX_FLAG_NO_REEQUIP_ANIM | content.MITX_FLAG_HAS_WEAPON_DAMAGE
+        ex.flags = ex.flags | content.MITX_FLAG_NO_REEQUIP_ANIM | content.MITX_FLAG_HAS_WEAPON_DAMAGE | content.MITX_FLAG_EXPLICIT_START_USE
         ex.weapon_damage_per_attack = 0u8
+        // Allow `minecraft:loyalty` without adding throwing weapons to `#minecraft:enchantable/trident`.
+        e2.extra_enchants = "minecraft:loyalty"
+        e2.flags = content.MIT2_FLAG_EXTRA_ENCHANTS_PRIMARY
+        has_e2 = true
     } else {
         d.durability = m.durability
         if (a.traits & TRAIT_VERSATILE_AXE) != 0u64 {
@@ -99,10 +197,23 @@ priv fn register_weapon_item(
             ex.flags = ex.flags | content.MITX_FLAG_HAS_TOOL_DAMAGE | content.MITX_FLAG_HAS_WEAPON_DAMAGE
             ex.tool_damage_per_block = 2u8
             ex.weapon_damage_per_attack = 1u8
+            e2.block_transformer_id = "minecraft:axe"
+            has_e2 = true
         } else if a.bladed {
             d.mining_speed = 1.5f32
         } else {
             d.mining_speed = 1.0f32
+        }
+        if (a.traits & TRAIT_SHIELD_BREACH) != 0u64 {
+            e2.disable_blocking_secs = 5.0f32
+            has_e2 = true
+        }
+        if (a.traits & TRAIT_ARMOUR_PIERCING) != 0u64 {
+            e2.armor_pierce_pct = 0.5f32
+            has_e2 = true
+        }
+        if (a.traits & (TRAIT_SWEEP_2 | TRAIT_SWEEP_3)) != 0u64 {
+            ex.flags = ex.flags | content.MITX_FLAG_CAN_SWEEP
         }
         if (a.traits & TRAIT_KNOCKBACK) != 0u64 {
             ex.flags = ex.flags | content.MITX_FLAG_HAS_ATTACK_KNOCKBACK
@@ -111,6 +222,11 @@ priv fn register_weapon_item(
         if (a.traits & TRAIT_BLOCK_MELEE) != 0u64 {
             ex.continuous_use_ticks = USE_DURATION_HOLD
             ex.use_anim = content.USE_ANIM_BLOCK
+            e2.flags = e2.flags | content.MIT2_FLAG_BLOCKS_ATTACKS
+            e2.block_delay_secs = 0.0f32
+            e2.block_damage_factor = 1.0f32
+            e2.block_angle_deg = 120.0f32
+            has_e2 = true
         } else if (a.traits & TRAIT_THROWABLE) != 0u64 {
             ex.continuous_use_ticks = USE_DURATION_HOLD
             ex.use_anim = content.USE_ANIM_TRIDENT
@@ -126,6 +242,87 @@ priv fn register_weapon_item(
 
     content.ContentPackBuilder.add_item_in_tab(mut b, MOD_ID, path, d, MOD_ID, tab)
     let _ = content.ContentPackBuilder.set_item_extras(mut b, MOD_ID, path, ex)
+    if has_e2 {
+        content.ContentPackBuilder.set_item_ext2(mut b, MOD_ID, path, e2)
+    }
+
+    // Declarative `MEXT`/`MIAM` attribute modifiers (apply on exact equip tick and render in vanilla tooltips).
+    let def_cfg: SwConfig = config_default()
+    let reach_b: f64 = compute_reach_bonus(ct, def_cfg)
+    if reach_b > 0.0f64 {
+        content.ContentPackBuilder.add_item_attribute_modifier(
+            mut b, MOD_ID, path,
+            "minecraft:entity_interaction_range", "spartanweaponry:reach",
+            reach_b, content.ITEM_ATTR_OP_ADD_VALUE, content.SLOT_GROUP_MAINHAND,
+        )
+    }
+    if (ct & (TRAIT_SWEEP_2 | TRAIT_SWEEP_3)) != 0u64 {
+        let sw_r: f64 = compute_sweep_ratio(ct, total_dmg, def_cfg)
+        if sw_r > 0.0f64 {
+            content.ContentPackBuilder.add_item_attribute_modifier(
+                mut b, MOD_ID, path,
+                "minecraft:sweeping_damage_ratio", "spartanweaponry:sweep",
+                sw_r, content.ITEM_ATTR_OP_ADD_VALUE, content.SLOT_GROUP_MAINHAND,
+            )
+        }
+    }
+    let spd_m: f32 = compute_speed_mod(ct)
+    if spd_m != 0.0f32 {
+        content.ContentPackBuilder.add_item_attribute_modifier(
+            mut b, MOD_ID, path,
+            "minecraft:attack_speed", "spartanweaponry:speed_mod",
+            spd_m.to_f64(), content.ITEM_ATTR_OP_ADD_MULTIPLIED_BASE, content.SLOT_GROUP_MAINHAND,
+        )
+    }
+}
+
+priv fn register_mskl_descriptor(mut b: content.ContentPackBuilder, idx: u8, path: str) {
+    match idx {
+        0u8 => content.ContentPackBuilder.set_block_skull(
+            mut b, MOD_ID, path,
+            "minecraft:textures/entity/blaze/blaze.png", "",
+            content.SKULL_PRESET_MOB, 0u8, 64u16, 32u16, "minecraft:entity.blaze.ambient",
+        ),
+        1u8 => content.ContentPackBuilder.set_block_skull(
+            mut b, MOD_ID, path,
+            "minecraft:textures/entity/enderman/enderman.png",
+            "minecraft:textures/entity/enderman/enderman_eyes.png",
+            content.SKULL_PRESET_ENDERMAN, content.SKULL_FLAG_OVERLAY_EMISSIVE, 64u16, 32u16, "minecraft:entity.enderman.ambient",
+        ),
+        4u8 => content.ContentPackBuilder.set_block_skull(
+            mut b, MOD_ID, path,
+            "minecraft:textures/entity/piglin/zombified_piglin.png", "",
+            content.SKULL_PRESET_PIGLIN, 0u8, 64u16, 64u16, "minecraft:entity.zombified_piglin.ambient",
+        ),
+        5u8 => content.ContentPackBuilder.set_block_skull(
+            mut b, MOD_ID, path,
+            "minecraft:textures/entity/zombie/husk.png", "",
+            content.SKULL_PRESET_MOB, 0u8, 64u16, 64u16, "minecraft:entity.husk.ambient",
+        ),
+        6u8 => content.ContentPackBuilder.set_block_skull(
+            mut b, MOD_ID, path,
+            "minecraft:textures/entity/skeleton/stray.png",
+            "minecraft:textures/entity/skeleton/stray_overlay.png",
+            content.SKULL_PRESET_MOB, 0u8, 64u16, 32u16, "minecraft:entity.stray.ambient",
+        ),
+        7u8 => content.ContentPackBuilder.set_block_skull(
+            mut b, MOD_ID, path,
+            "minecraft:textures/entity/zombie/drowned.png",
+            "minecraft:textures/entity/zombie/drowned_outer_layer.png",
+            content.SKULL_PRESET_MOB, 0u8, 64u16, 64u16, "minecraft:entity.drowned.ambient",
+        ),
+        8u8 => content.ContentPackBuilder.set_block_skull(
+            mut b, MOD_ID, path,
+            "minecraft:textures/entity/illager/pillager.png", "",
+            content.SKULL_PRESET_ILLAGER, 0u8, 64u16, 64u16, "minecraft:entity.pillager.ambient",
+        ),
+        9u8 => content.ContentPackBuilder.set_block_skull(
+            mut b, MOD_ID, path,
+            "minecraft:textures/entity/witch/witch.png", "",
+            content.SKULL_PRESET_WITCH, 0u8, 64u16, 128u16, "minecraft:entity.witch.ambient",
+        ),
+        _ => {},
+    }
 }
 
 priv fn register_sound(mut b: content.ContentPackBuilder, path: str, subtitle: str) {
@@ -158,7 +355,7 @@ priv fn register_particle(mut b: content.ContentPackBuilder, path: str, rgba: u3
     content.ContentPackBuilder.add_particle(mut b, MOD_ID, path, pd)
 }
 
-/// Registers all Spartan Weaponry `MCNT` v1 definitions into `b`.
+/// Registers all Spartan Weaponry `MCNT` v1 + `MEXT` v1 definitions into `b`.
 pub fn register_content(mut b: content.ContentPackBuilder) {
     // 1. Creative tabs (always linked by id_hash so multi-mod packs never drift).
     let t0: content.CreativeTabDef = content.CreativeTabDef {
@@ -186,37 +383,64 @@ pub fn register_content(mut b: content.ContentPackBuilder) {
     // 2. Mob head blocks (10 floor + 10 wall).
     let hi: u64 = 0u64
     while hi < HEAD_COUNT {
-        let hs: HeadSpec = head_spec(hi.to_u8())
-        let bflags: u32 = content.BLK_TICKLESS | content.BLK_SUB_BOX_SHAPE | content.BLK_NO_SUFFOCATE | content.BLK_NO_REDSTONE_CONDUCT
-        let bd: content.BlockDef = content.BlockDef {
-            id_hash: 0u64, name_off: 0u32, name_len: 0u32,
-            hardness: 1.0f32, blast_res: 1.0f32, light_level: 0u8,
-            min_tool_tier: 0u8, tool_kind_mask: 0u16,
-            render_layer: content.RENDER_CUTOUT,
-            flags: bflags, state_bits: content.STATE_FACING,
-            model_id: 0u32, loot_table_id: 0u32, map_color: 0u32,
-        }
-        let floor_box: content.BlockShapeBox = content.BlockShapeBox {
-            min_x: hs.min_xz, min_y: 0u8, min_z: hs.min_xz,
-            max_x: hs.max_xz, max_y: hs.max_y, max_z: hs.max_xz,
-        }
-        content.ContentPackBuilder.add_block_with_shape(mut b, MOD_ID, hs.path, bd, floor_box)
-        let fex: content.BlockExtras = content.block_extras_default()
-        fex.push_reaction = content.PUSH_POPPED
-        fex.flags = content.MBLX_PROPAGATES_SKYLIGHT
-        let _ = content.ContentPackBuilder.set_block_extras(mut b, MOD_ID, hs.path, fex)
+        let hidx: u8 = hi.to_u8()
+        let hs: HeadSpec = head_spec(hidx)
+        if head_uses_mskl(hidx) {
+            let sflags: u32 = content.BLK_TICKLESS | content.BLK_NO_SUFFOCATE | content.BLK_NO_REDSTONE_CONDUCT
+            let sbd: content.BlockDef = content.BlockDef {
+                id_hash: 0u64, name_off: 0u32, name_len: 0u32,
+                hardness: 1.0f32, blast_res: 1.0f32, light_level: 0u8,
+                min_tool_tier: 0u8, tool_kind_mask: 0u16,
+                render_layer: content.RENDER_CUTOUT,
+                flags: sflags, state_bits: 0u16,
+                model_id: 0u32, loot_table_id: 0u32, map_color: 0u32,
+            }
+            content.ContentPackBuilder.add_block_with_base(mut b, MOD_ID, hs.path, sbd, content.BlockBase.skull())
+            register_mskl_descriptor(mut b, hidx, hs.path)
+            let fex: content.BlockExtras = content.block_extras_default()
+            fex.push_reaction = content.PUSH_POPPED
+            fex.flags = content.MBLX_PROPAGATES_SKYLIGHT
+            let _ = content.ContentPackBuilder.set_block_extras(mut b, MOD_ID, hs.path, fex)
 
-        let wall_max_y: u8 = if hs.max_y > 12u8 { 16u8 } else { 4u8 + hs.max_y }
-        let wall_box: content.BlockShapeBox = content.BlockShapeBox {
-            min_x: 4u8, min_y: 4u8, min_z: 8u8,
-            max_x: 12u8, max_y: wall_max_y, max_z: 16u8,
+            let of_id: str = "spartanweaponry:${hs.path}"
+            content.ContentPackBuilder.add_block_with_base(mut b, MOD_ID, hs.wall_path, sbd, content.BlockBase.wall_skull(of_id))
+            let wex: content.BlockExtras = content.block_extras_default()
+            wex.push_reaction = content.PUSH_POPPED
+            wex.flags = content.MBLX_PROPAGATES_SKYLIGHT
+            wex.clone_item_hash = content.id_hash(MOD_ID, hs.path)
+            let _ = content.ContentPackBuilder.set_block_extras(mut b, MOD_ID, hs.wall_path, wex)
+        } else {
+            let bflags: u32 = content.BLK_TICKLESS | content.BLK_SUB_BOX_SHAPE | content.BLK_NO_SUFFOCATE | content.BLK_NO_REDSTONE_CONDUCT
+            let bd: content.BlockDef = content.BlockDef {
+                id_hash: 0u64, name_off: 0u32, name_len: 0u32,
+                hardness: 1.0f32, blast_res: 1.0f32, light_level: 0u8,
+                min_tool_tier: 0u8, tool_kind_mask: 0u16,
+                render_layer: content.RENDER_CUTOUT,
+                flags: bflags, state_bits: content.STATE_FACING,
+                model_id: 0u32, loot_table_id: 0u32, map_color: 0u32,
+            }
+            let floor_box: content.BlockShapeBox = content.BlockShapeBox {
+                min_x: hs.min_xz, min_y: 0u8, min_z: hs.min_xz,
+                max_x: hs.max_xz, max_y: hs.max_y, max_z: hs.max_xz,
+            }
+            content.ContentPackBuilder.add_block_with_shape(mut b, MOD_ID, hs.path, bd, floor_box)
+            let fex: content.BlockExtras = content.block_extras_default()
+            fex.push_reaction = content.PUSH_POPPED
+            fex.flags = content.MBLX_PROPAGATES_SKYLIGHT
+            let _ = content.ContentPackBuilder.set_block_extras(mut b, MOD_ID, hs.path, fex)
+
+            let wall_max_y: u8 = if hs.max_y > 12u8 { 16u8 } else { 4u8 + hs.max_y }
+            let wall_box: content.BlockShapeBox = content.BlockShapeBox {
+                min_x: 4u8, min_y: 4u8, min_z: 8u8,
+                max_x: 12u8, max_y: wall_max_y, max_z: 16u8,
+            }
+            content.ContentPackBuilder.add_block_with_shape(mut b, MOD_ID, hs.wall_path, bd, wall_box)
+            let wex: content.BlockExtras = content.block_extras_default()
+            wex.push_reaction = content.PUSH_POPPED
+            wex.flags = content.MBLX_PROPAGATES_SKYLIGHT
+            wex.clone_item_hash = content.id_hash(MOD_ID, hs.path)
+            let _ = content.ContentPackBuilder.set_block_extras(mut b, MOD_ID, hs.wall_path, wex)
         }
-        content.ContentPackBuilder.add_block_with_shape(mut b, MOD_ID, hs.wall_path, bd, wall_box)
-        let wex: content.BlockExtras = content.block_extras_default()
-        wex.push_reaction = content.PUSH_POPPED
-        wex.flags = content.MBLX_PROPAGATES_SKYLIGHT
-        wex.clone_item_hash = content.id_hash(MOD_ID, hs.path)
-        let _ = content.ContentPackBuilder.set_block_extras(mut b, MOD_ID, hs.wall_path, wex)
         hi += 1u64
     }
 
@@ -257,7 +481,7 @@ pub fn register_content(mut b: content.ContentPackBuilder) {
         ai_idx += 1u64
     }
 
-    // 5. Arrows (11) & Bolts (9) -> `arrows_bolts` tab.
+    // 5. Arrows (11) & Bolts (9) -> `arrows_bolts` tab, bound to `ITEM_BASE_ARROW`.
     let am: u64 = 0u64
     while am < AMMO_COUNT {
         let sp: AmmoSpec = ammo_spec(am.to_u8())
@@ -265,6 +489,11 @@ pub fn register_content(mut b: content.ContentPackBuilder) {
         content.ContentPackBuilder.add_item_in_tab(
             mut b, MOD_ID, sp.path, plain_item_def(64u16, content.RARITY_COMMON, content.ITEM_PLAIN, aflags), MOD_ID, "arrows_bolts",
         )
+        let ae2: content.ItemExt2Spec = content.item_ext2_empty()
+        ae2.item_base = content.ITEM_BASE_ARROW
+        ae2.ref_id = "spartanweaponry:${sp.base_path}"
+        ae2.armor_pierce_pct = sp.armor_pierce
+        content.ContentPackBuilder.set_item_ext2(mut b, MOD_ID, sp.path, ae2)
         am += 1u64
     }
 
@@ -281,9 +510,18 @@ pub fn register_content(mut b: content.ContentPackBuilder) {
         qi += 1u64
     }
 
-    // 7. Quiver upgrade parts (4).
+    // 7. Quiver upgrade parts (4) - `quiver_compartment` is a real `SmithingTemplateItem` (`MSMT`).
     content.ContentPackBuilder.add_item_in_tab(
         mut b, MOD_ID, "quiver_compartment", plain_item_def(64u16, content.RARITY_UNCOMMON, content.ITEM_UPGRADE, 0u32), MOD_ID, "basic",
+    )
+    content.ContentPackBuilder.set_item_smithing_template(
+        mut b, MOD_ID, "quiver_compartment",
+        "tooltip.spartanweaponry.quiver_compartment.applies_to",
+        "tooltip.spartanweaponry.quiver_compartment.ingredients",
+        "tooltip.spartanweaponry.quiver_compartment.base_slot_description",
+        "tooltip.spartanweaponry.quiver_compartment.additonal_slot_description",
+        "spartanweaponry:container/slot/empty_small_arrow_quiver_slot,spartanweaponry:container/slot/empty_medium_arrow_quiver_slot,spartanweaponry:container/slot/empty_large_arrow_quiver_slot,spartanweaponry:container/slot/empty_small_bolt_quiver_slot,spartanweaponry:container/slot/empty_medium_bolt_quiver_slot,spartanweaponry:container/slot/empty_large_bolt_quiver_slot",
+        "spartanweaponry:container/slot/empty_medium_quiver_brace_slot,spartanweaponry:container/slot/empty_large_quiver_brace_slot",
     )
     let bri: u64 = 6u64
     while bri < BASIC_COUNT {
@@ -319,23 +557,56 @@ pub fn register_content(mut b: content.ContentPackBuilder) {
         hii += 1u64
     }
 
-    // 10. Mob effect (`ender_disruption`).
+    // 10. Projectile entities (18: 7 arrows + 5 bolts + 5 thrown weapons + 1 fused dynamite).
+    register_arrow_entity(mut b, "arrow", "iron_arrow", "iron_arrow", 2.0f32, false)
+    register_arrow_entity(mut b, "wooden_arrow", "wooden_arrow", "wooden_arrow", 0.2f32, false)
+    register_arrow_entity(mut b, "copper_arrow", "copper_arrow", "copper_arrow", 2.5f32, false)
+    register_arrow_entity(mut b, "iron_arrow", "iron_arrow", "iron_arrow", 3.0f32, false)
+    register_arrow_entity(mut b, "diamond_arrow", "diamond_arrow", "diamond_arrow", 3.5f32, false)
+    register_arrow_entity(mut b, "netherite_arrow", "netherite_arrow", "netherite_arrow", 4.0f32, true)
+    register_arrow_entity(mut b, "explosive_arrow", "explosive_arrow", "explosive_arrow", 2.0f32, false)
+
+    register_arrow_entity(mut b, "bolt", "bolt", "bolt", 4.0f32, false)
+    register_arrow_entity(mut b, "copper_bolt", "copper_bolt", "copper_bolt", 3.5f32, false)
+    register_arrow_entity(mut b, "diamond_bolt", "diamond_bolt", "diamond_bolt", 5.0f32, false)
+    register_arrow_entity(mut b, "netherite_bolt", "netherite_bolt", "netherite_bolt", 5.5f32, true)
+    register_arrow_entity(mut b, "spectral_bolt", "spectral_bolt", "spectral_bolt", 4.0f32, false)
+
+    let tw_flags: u8 = content.ENT_BASE_FLAG_NO_DESPAWN
+    register_thrown_entity(mut b, "throwing_weapon", "iron_dagger", "throwing_weapon_hit_ground", content.PROJ_RENDER_ORIENTED, 1.0f32, 0.0f32, tw_flags)
+    register_thrown_entity(mut b, "throwing_knife", "iron_throwing_knife", "throwing_knife_hit_ground", content.PROJ_RENDER_SPIN_PITCH, 1.0f32, 36.0f32, tw_flags)
+    register_thrown_entity(mut b, "tomahawk", "iron_tomahawk", "tomahawk_hit_ground", content.PROJ_RENDER_SPIN_PITCH, 1.15f32, 30.0f32, tw_flags)
+    register_thrown_entity(mut b, "javelin", "iron_javelin", "javelin_hit_ground", content.PROJ_RENDER_ORIENTED, 1.5f32, 0.0f32, tw_flags)
+    register_thrown_entity(
+        mut b, "boomerang", "iron_boomerang", "boomerang_hit_ground",
+        content.PROJ_RENDER_SPIN_YAW_FLAT, 1.25f32, 45.0f32,
+        tw_flags | content.ENT_BASE_FLAG_NO_GRAVITY | content.ENT_BASE_FLAG_TICK_HOOK | content.ENT_BASE_FLAG_BOUNCE,
+    )
+
+    content.ContentPackBuilder.add_entity(mut b, MOD_ID, "dynamite", proj_entity_def(0.5f32, 0.5f32, 5u8, false))
+    let _ = content.ContentPackBuilder.set_entity_fused_thrown(
+        mut b, MOD_ID, "dynamite",
+        content.id_hash(MOD_ID, "dynamite"),
+        60u16, 0.45f32, 0.04f32, 0u64, 0u8,
+    )
+
+    // 11. Mob effect (`ender_disruption`, blocks Enderman/Shulker/Enderpearl/Chorus teleport).
     let eff: content.EffectDef = content.EffectDef {
         id_hash: 0u64, name_off: 0u32, name_len: 0u32,
         color_rgba: 0x4080_80FFu32,
         category: content.EFF_HARMFUL,
         is_instant: false,
         tick_interval: 0u32,
-        flags: 0u32,
+        flags: content.EFF_FLAG_PREVENT_TELEPORT,
     }
     content.ContentPackBuilder.add_effect(mut b, MOD_ID, "ender_disruption", eff)
 
-    // 11. Particles (3, exact upstream RGB tints).
+    // 12. Particles (3, exact upstream RGB tints).
     register_particle(mut b, "damage_boosted", 0x80FF_33FFu32)
     register_particle(mut b, "damage_reduced", 0x8033_80FFu32)
     register_particle(mut b, "oil_damage_boosted", 0xFFBF_40FFu32)
 
-    // 12. Sound events (20).
+    // 13. Sound events (20).
     register_sound(mut b, "boomerang_bounce", "subtitle.spartanweaponry.boomerang_bounce")
     register_sound(mut b, "boomerang_fly", "subtitle.spartanweaponry.boomerang_fly")
     register_sound(mut b, "boomerang_hit_ground", "subtitle.spartanweaponry.boomerang_hit_ground")
@@ -357,7 +628,7 @@ pub fn register_content(mut b: content.ContentPackBuilder) {
     register_sound(mut b, "tomahawk_hit_mob", "subtitle.spartanweaponry.tomahawk_hit_mob")
     register_sound(mut b, "tomahawk_throw", "subtitle.spartanweaponry.tomahawk_throw")
 
-    // 13. Keybind (`access_quiver`, default `I`).
+    // 14. Keybind (`access_quiver`, default `I`).
     let kb: content.KeybindDef = content.KeybindDef {
         id_hash: 0u64, name_off: 0u32, name_len: 0u32,
         category_off: 0u32, category_len: 0u32,
@@ -367,7 +638,7 @@ pub fn register_content(mut b: content.ContentPackBuilder) {
     }
     content.ContentPackBuilder.add_keybind(mut b, MOD_ID, "access_quiver", "spartanweaponry:spartanweaponry", kb)
 
-    // 14. Custom advancement criterion trigger (`brew_oil`).
+    // 15. Custom advancement criterion trigger (`brew_oil`).
     content.ContentPackBuilder.add_criterion_trigger(mut b, MOD_ID, "brew_oil")
 }
 

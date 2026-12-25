@@ -556,8 +556,6 @@ pub fn handle_item_tooltip(cat: Catalog, cfg: SwConfig, ctx: marrow.TooltipConte
         },
         .QuiverCompartment => {
             add_line(tr("tooltip.spartanweaponry.quiver_compartment.upgrade_description", "Quiver Capacity Upgrade"), C_GRAY, 0u8)
-            add_line("§7Applies to: §9Arrow & Bolt Quivers", C_GRAY, 0u8)
-            add_line("§7Ingredients: §9Quiver Brace of the next tier", C_GRAY, 0u8)
         },
         .Basic { idx } => {
             let p: str = basic_item_path(idx)

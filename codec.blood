@@ -360,14 +360,25 @@ pub fn parse_crossbow_meta(snbt: str) -> CrossbowMeta {
     CrossbowMeta { charged: true, bolt_idx: bidx, bolt_count: bcnt }
 }
 
-/// Builds a `DataComponentPatch` SNBT string for a heavy crossbow's charged state.
+/// Builds a `DataComponentPatch` SNBT string for a heavy crossbow's charged state,
+/// also syncing vanilla `minecraft:charged_projectiles` so `CrossbowItem.isCharged` and
+/// `MarrowCrossbowItem.getUseAnimation` reflect the loaded state accurately.
 pub fn build_crossbow_patch_snbt(m: CrossbowMeta) -> str {
+    build_crossbow_patch_snbt_ex(m, "")
+}
+
+/// Builds a `DataComponentPatch` SNBT string for a heavy crossbow with an optional tipped-bolt potion ID.
+pub fn build_crossbow_patch_snbt_ex(m: CrossbowMeta, potion_id: str) -> str {
     if !m.charged {
-        return "{\"!minecraft:custom_model_data\":{},\"minecraft:custom_data\":{}}"
+        return "{\"!minecraft:custom_model_data\":{},\"minecraft:charged_projectiles\":[],\"minecraft:custom_data\":{}}"
     }
     let bi: u32 = m.bolt_idx.to_u32()
     let bc: u32 = m.bolt_count.to_u32()
-    "{\"minecraft:custom_data\":{sw_charged:1,sw_bolt_idx:$bi,sw_bolt_cnt:$bc},\"minecraft:custom_model_data\":{flags:[true]}}"
+    let sp: AmmoSpec = ammo_spec(m.bolt_idx)
+    if !potion_id.is_empty() && sp.tipped {
+        return "{\"minecraft:custom_data\":{sw_charged:1,sw_bolt_idx:$bi,sw_bolt_cnt:$bc,sw_bolt_pot:\"$potion_id\"},\"minecraft:custom_model_data\":{flags:[true]},\"minecraft:charged_projectiles\":[{id:\"spartanweaponry:${sp.path}\",count:1,components:{\"minecraft:potion_contents\":{potion:\"$potion_id\"}}}]}"
+    }
+    "{\"minecraft:custom_data\":{sw_charged:1,sw_bolt_idx:$bi,sw_bolt_cnt:$bc},\"minecraft:custom_model_data\":{flags:[true]},\"minecraft:charged_projectiles\":[{id:\"spartanweaponry:${sp.path}\",count:1}]}"
 }
 
 /// Reads `minecraft:custom_data` SNBT for `(item_hash, meta_id)` via `WorldRead.item_text_for`.
@@ -381,4 +392,83 @@ pub fn read_custom_data_snbt(item_hash: u64, meta_id: u32) -> str needs { marrow
         return ""
     }
     std.text.from_utf8_slice(buf[0u64..n.to_u64()]) ?? ""
+}
+
+// --- Canonical MCP1 binary encoders for client-side `Ui.component_intern_client` ---
+
+priv fn mcp_put_str(mut b: std.bytes.Bytes, s: str) {
+    b.push_u16_be(s.len().to_u16())
+    b.push_str(s)
+}
+
+priv fn mcp_put_named_str(mut b: std.bytes.Bytes, name: str, val: str) {
+    b.push_byte(8u8) // TAG_String
+    mcp_put_str(mut b, name)
+    mcp_put_str(mut b, val)
+}
+
+priv fn mcp_encode_cmd_color(rgb: u32) -> Vec<u8> {
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(32u64)
+    b.push_byte(10u8) // TAG_Compound (unnamed root)
+    b.push_u16_be(0u16)
+    b.push_byte(9u8) // TAG_List
+    mcp_put_str(mut b, "colors")
+    b.push_byte(3u8) // TAG_Int
+    b.push_u32_be(1u32)
+    b.push_u32_be(0xFF00_0000u32 | (rgb & 0x00FF_FFFFu32))
+    b.push_byte(0u8)
+    std.bytes.Bytes.into_vec(move b)
+}
+
+/// Encodes a canonical `MCP1` patch for a `weapon_oil` bottle (built-in or potion oil).
+pub fn encode_oil_bottle_mcp1(oil_key: str, potion_id: str, rgb: u32, glint: bool) -> Vec<u8> {
+    let p: component.ComponentPatch = component.ComponentPatch.new()
+    let cd: std.bytes.Bytes = std.bytes.Bytes.with_capacity(64u64)
+    cd.push_byte(10u8)
+    cd.push_u16_be(0u16)
+    // Sorted keys: "sw_oil" < "sw_potion".
+    mcp_put_named_str(mut cd, "sw_oil", oil_key)
+    if !potion_id.is_empty() {
+        mcp_put_named_str(mut cd, "sw_potion", potion_id)
+    }
+    cd.push_byte(0u8)
+    let cd_v: Vec<u8> = std.bytes.Bytes.into_vec(move cd)
+    p.set_key(component.KEY_CUSTOM_DATA, cd_v.view_of())
+    let cmd_v: Vec<u8> = mcp_encode_cmd_color(rgb)
+    p.set_key(component.KEY_CUSTOM_MODEL_DATA, cmd_v.view_of())
+    if glint {
+        let g: [u8; 2] = [1u8, 1u8] // TAG_Byte(1) for NbtIo.readAnyTag
+        p.set_key("minecraft:enchantment_glint_override", g)
+    }
+    component.encode_patch(p)
+}
+
+/// Encodes a canonical `MCP1` patch setting `minecraft:potion_contents = {potion: "<potion_id>"}`.
+pub fn encode_potion_contents_mcp1(potion_id: str) -> Vec<u8> {
+    let p: component.ComponentPatch = component.ComponentPatch.new()
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(24u64 + potion_id.len())
+    b.push_byte(10u8)
+    b.push_u16_be(0u16)
+    mcp_put_named_str(mut b, "potion", potion_id)
+    b.push_byte(0u8)
+    let bv: Vec<u8> = std.bytes.Bytes.into_vec(move b)
+    p.set_key(component.KEY_POTION_CONTENTS, bv.view_of())
+    component.encode_patch(p)
+}
+
+/// Escapes `"` and `\` for a plain JSON/SNBT string literal (strips control chars).
+pub fn snbt_escape_plain(s: str) -> str {
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(s.len() + 4u64)
+    let i: u64 = 0u64
+    while i < s.len() {
+        let ch: u8 = s.byte(i)
+        if ch == '"' || ch == '\\' {
+            b.push_byte('\\')
+            b.push_byte(ch)
+        } else if ch >= 0x20u8 {
+            b.push_byte(ch)
+        }
+        i += 1u64
+    }
+    b.to_str() ?? ""
 }

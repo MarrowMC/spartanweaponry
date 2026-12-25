@@ -297,7 +297,15 @@ test "sim_all_remaining_hooks_smoke_and_reach_attr" {
         if claim_state() is .Some(lease) {
             let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
             assert sl[0u64].tracks.len() == 1u64
-            assert sl[0u64].tracks[0u64].applied_reach == 2.0f64
+            // Default Reach II (+2.0) is now declarative in MEXT/MIAM; delta is 0.0 unless config overrides it.
+            assert sl[0u64].tracks[0u64].applied_reach == 0.0f64
+            sl[0u64].cfg.reach2_value = 8.0f32
+            release_state(move lease)
+        }
+        on_server_tick()
+        if claim_state() is .Some(lease) {
+            let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+            assert sl[0u64].tracks[0u64].applied_reach == 1.0f64
             release_state(move lease)
         }
         // Exercise client tick, HUD, tooltips, screen lifecycle, net_s2c, craft_eval, config_reload, save, leave.
@@ -346,6 +354,118 @@ test "sim_all_remaining_hooks_smoke_and_reach_attr" {
         marrow.sim_set_gui_screen(sim, true, SCREEN_ID_CONFIG.to_u32())
         on_hud_2d()
         on_player_leave()
+        on_shutdown()
+    }
+    marrow.sim_close(move sim)
+}
+
+test "sim_pillar_m_projectiles_pickup_anvil_and_spawn" {
+    let sim = marrow.sim_new()
+    provide { marrow.SimHost(sim) } {
+        on_init()
+        let _ = marrow.sim_add_player(sim, 1u32, 0i32, marrow.Vec3d { x: 0.0f64, y: 64.0f64, z: 0.0f64 })
+        marrow.sim_set_player_vitals(sim, 1u32, .Some(sim_alive_vitals(marrow.GAME_MODE_SURVIVAL)))
+
+        // 1. Quiver auto-collect via `on_item_pickup`.
+        let qh: u64 = content.id_hash(MOD_ID, "small_arrow_quiver")
+        let qm_snbt: str = build_quiver_meta_patch_snbt(QuiverMeta { ammo_collect: true, priority_slot: 0u8, moved_item_hash: 0u64, moved_slot: 255u8 }, 0u8)
+        let qm_id: u32 = marrow.WorldWrite.component_intern_snbt(0u32, marrow.SNBT_ITEM_COMPONENTS, qm_snbt)
+        assert qm_id != META_INVALID
+        let _ = marrow.WorldWrite.set_player_slot(1u32, 0u16, make_handle(qh, 1u32, qm_id))
+        let ah: u64 = prim.id_hash_full("minecraft:arrow")
+        on_item_pickup(marrow.ItemPickupEvent {
+            kind: marrow.PICKUP_KIND_ITEM_ENTITY,
+            player_id: 1u32,
+            dim: 0i32,
+            entity: ai.EntityId { bits: (1u64 << 32u64) | 99u64 },
+            item_hash: ah,
+            meta_id: 0u32,
+            count: 12u32,
+            pos: marrow.Vec3d { x: 0.0f64, y: 64.0f64, z: 0.0f64 },
+        })
+        let q_after: marrow.StackHandle = marrow.WorldRead.player_slot_get(1u32, 0u16)
+        assert q_after.key.bits == qh
+
+        // 2. Throwing-weapon UUID merge via `on_item_pickup` and `PROJ_EV_RETURNED`.
+        let bh: u64 = content.id_hash(MOD_ID, "iron_boomerang")
+        let empty_bm: u32 = marrow.WorldWrite.component_intern_snbt(
+            0u32, marrow.SNBT_ITEM_COMPONENTS,
+            build_throwing_patch_snbt(ThrowingMeta { ammo_used: 1i32, original: true, has_tag: true, uid_hi: 0x1234u64, uid_lo: 0x5678u64 }, 1i32, 0i32),
+        )
+        let unit_bm: u32 = marrow.WorldWrite.component_intern_snbt(
+            0u32, marrow.SNBT_ITEM_COMPONENTS,
+            build_throwing_patch_snbt(ThrowingMeta { ammo_used: 0i32, original: false, has_tag: true, uid_hi: 0x1234u64, uid_lo: 0x5678u64 }, 1i32, 0i32),
+        )
+        let _ = marrow.WorldWrite.set_player_slot(1u32, 1u16, make_handle(bh, 1u32, empty_bm))
+        on_projectile_event(marrow.ProjectileEvent {
+            kind: marrow.PROJ_EV_RETURNED,
+            face: 255u8,
+            flags: marrow.PROJ_EV_FLAG_RETURNING,
+            dim: 0i32,
+            projectile: ai.EntityId { bits: (1u64 << 32u64) | 200u64 },
+            damage: 0.0f32,
+            owner: entity_id_of_u32(1u32),
+            target: entity_id_of_u32(1u32),
+            entity_type_hash: content.id_hash(MOD_ID, "boomerang"),
+            item_hash: bh,
+            item_meta_id: unit_bm,
+            def_id: 0u32,
+            pos: marrow.Vec3d { x: 0.0f64, y: 65.0f64, z: 0.0f64 },
+            bx: 0i32, by: 0i32, bz: 0i32,
+            block_state_id: 0u32,
+            age_ticks: 20u32,
+            weapon_hash: bh,
+            weapon_meta_id: empty_bm,
+        })
+
+        // 3. Dynamite fuse expired & explosive arrow hit block smoke (no traps).
+        on_projectile_event(marrow.ProjectileEvent {
+            kind: marrow.PROJ_EV_FUSE_EXPIRED,
+            face: 255u8, flags: 0u32, dim: 0i32,
+            projectile: ai.EntityId { bits: (1u64 << 32u64) | 201u64 },
+            damage: 0.0f32, owner: entity_id_of_u32(1u32), target: ai.ENTITY_NULL,
+            entity_type_hash: content.id_hash(MOD_ID, "dynamite"),
+            item_hash: content.id_hash(MOD_ID, "dynamite"), item_meta_id: 0u32, def_id: 0u32,
+            pos: marrow.Vec3d { x: 5.0f64, y: 64.0f64, z: 5.0f64 },
+            bx: 0i32, by: 0i32, bz: 0i32, block_state_id: 0u32, age_ticks: 60u32,
+            weapon_hash: 0u64, weapon_meta_id: 0u32,
+        })
+        on_projectile_event(marrow.ProjectileEvent {
+            kind: marrow.PROJ_EV_HIT_BLOCK,
+            face: 1u8, flags: 0u32, dim: 0i32,
+            projectile: ai.EntityId { bits: (1u64 << 32u64) | 202u64 },
+            damage: 2.0f32, owner: entity_id_of_u32(1u32), target: ai.ENTITY_NULL,
+            entity_type_hash: content.id_hash(MOD_ID, "explosive_arrow"),
+            item_hash: content.id_hash(MOD_ID, "explosive_arrow"), item_meta_id: 0u32, def_id: 0u32,
+            pos: marrow.Vec3d { x: 8.0f64, y: 64.0f64, z: 8.0f64 },
+            bx: 8i32, by: 63i32, bz: 8i32, block_state_id: 1u32, age_ticks: 10u32,
+            weapon_hash: 0u64, weapon_meta_id: 0u32,
+        })
+
+        // 4. Anvil throwing-weapon combine.
+        let kh: u64 = content.id_hash(MOD_ID, "iron_throwing_knife")
+        let kl: u32 = marrow.WorldWrite.component_intern_snbt(
+            0u32, marrow.SNBT_ITEM_COMPONENTS,
+            build_throwing_patch_snbt(ThrowingMeta { ammo_used: 6i32, original: true, has_tag: true, uid_hi: 1u64, uid_lo: 2u64 }, 16i32, 0i32),
+        )
+        let kr: u32 = marrow.WorldWrite.component_intern_snbt(
+            0u32, marrow.SNBT_ITEM_COMPONENTS,
+            build_throwing_patch_snbt(ThrowingMeta { ammo_used: 12i32, original: false, has_tag: true, uid_hi: 3u64, uid_lo: 4u64 }, 16i32, 0i32),
+        )
+        on_anvil_eval(marrow.AnvilEvalEvent {
+            player_id: 1u32, dim: 0i32,
+            left: make_handle(kh, 1u32, kl),
+            right: make_handle(kh, 1u32, kr),
+            rename_len: 0u16,
+            rename_bytes: [0u8; 128],
+        })
+
+        // 5. Entity spawn finalize smoke + custom crosshair HUD smoke.
+        on_entity_spawn()
+        let _ = marrow.WorldWrite.set_player_slot(1u32, 0u16, sim_stack("spartanweaponry:iron_heavy_crossbow", 1u32, 0u32))
+        on_hud_2d()
+        let _ = marrow.WorldWrite.set_player_slot(1u32, 0u16, sim_stack("spartanweaponry:iron_throwing_knife", 1u32, 0u32))
+        on_hud_2d()
         on_shutdown()
     }
     marrow.sim_close(move sim)

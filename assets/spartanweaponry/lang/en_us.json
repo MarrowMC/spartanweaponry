@@ -1122,5 +1122,14 @@
   "item.spartanweaponry.tipped_bolt": "Tipped Bolt",
   "item.spartanweaponry.tipped_copper_bolt": "Tipped Copper Bolt",
   "item.spartanweaponry.tipped_diamond_bolt": "Tipped Diamond Bolt",
-  "item.spartanweaponry.tipped_netherite_bolt": "Tipped Netherite Bolt"
+  "item.spartanweaponry.tipped_netherite_bolt": "Tipped Netherite Bolt",
+  "entity.spartanweaponry.wooden_arrow": "Wooden Arrow",
+  "entity.spartanweaponry.copper_arrow": "Copper Arrow",
+  "entity.spartanweaponry.iron_arrow": "Iron Arrow",
+  "entity.spartanweaponry.diamond_arrow": "Diamond Arrow",
+  "entity.spartanweaponry.netherite_arrow": "Netherite Arrow",
+  "entity.spartanweaponry.copper_bolt": "Copper Bolt",
+  "entity.spartanweaponry.diamond_bolt": "Diamond Bolt",
+  "entity.spartanweaponry.netherite_bolt": "Netherite Bolt",
+  "entity.spartanweaponry.dynamite": "Dynamite"
 }

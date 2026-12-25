@@ -67,6 +67,34 @@ pub struct ServerQuiverSession {
     pub menu: QuiverMenuState
 }
 
+/// Tracked in-flight boomerang state (return distance and `Collectorang` passenger count).
+@derive(Copy, Eq)
+pub struct BoomerangTrack {
+    /// Projectile `ai.EntityId.bits`.
+    pub proj_bits: u64
+    /// Distance from owner (blocks) at which the boomerang begins returning.
+    pub max_dist: f64
+    /// Number of `ItemEntity` passengers already attached via `Collectorang`.
+    pub caught: u8
+    /// `server_tick` when last seen (pruned if stale).
+    pub last_tick: u64
+    /// `true` once `PROJ_STATE_RETURNING` was sent.
+    pub returning: bool
+    /// `true` if `Hydrodynamic` is present (does not sink in water).
+    pub hydro: bool
+    /// Last carried item entity IDs (up to 4) to avoid re-attaching.
+    pub carried: [u64; 4]
+}
+
+/// Temporary `Lucky Throw` looting-bonus lease cleared shortly after a thrown-weapon hit.
+@derive(Copy, Eq)
+pub struct LuckyLease {
+    /// Owner entity ID.
+    pub owner: ai.EntityId
+    /// `server_tick` at which to clear the looting bonus.
+    pub expire_tick: u64
+}
+
 /// Complete boxed runtime state of `spartanweaponry`.
 pub struct LiveState {
     /// Precomputed sorted item catalog and canonical hashes.
@@ -81,6 +109,14 @@ pub struct LiveState {
     pub rng: u64
     /// True once `accessories.api.v1` quiver specs were registered.
     pub acc_specs_done: bool
+    /// True once default item components (tipped ammo duration scale, throwing ammo) were applied.
+    pub def_comps_done: bool
+    /// Active in-flight boomerang trackers.
+    pub boomerangs: Vec<BoomerangTrack>
+    /// Active temporary `Lucky Throw` looting-bonus leases.
+    pub lucky_leases: Vec<LuckyLease>
+    /// Deferred `QuickStrike` `(target_eid_bits, ticks)` updates applied after `hurtServer` finishes.
+    pub pending_invuln: Vec<(u64, i32)>
     /// True when config was edited and needs saving.
     pub cfg_dirty: bool
     /// Per-player server tracking records.
@@ -106,6 +142,10 @@ pub fn live_state_new() -> LiveState {
         next_session_id: 1u32
         rng: 0x5357_3332_3100_2026u64
         acc_specs_done: false
+        def_comps_done: false
+        boomerangs: Vec.new<BoomerangTrack>()
+        lucky_leases: Vec.new<LuckyLease>()
+        pending_invuln: Vec.new<(u64, i32)>()
         cfg_dirty: false
         tracks: Vec.new<PlayerTrack>()
         sessions: Vec.new<ServerQuiverSession>()
@@ -667,6 +707,7 @@ pub fn on_config_reload() needs { marrow.Core, marrow.Save, marrow.WorldRead, ma
     let .Some(lease) = claim_state() else { return }
     let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
     sl[0u64].cfg = config_load(sl[0u64].cat.h_save_config)
+    sl[0u64].ui.creative_tabs_done = false
     let raw: Vec<u8> = encode_s2c(.ConfigSync { cfg: sl[0u64].cfg })
     let pids: [u32; 128] = [0u32; 128]
     let n: u32 = marrow.WorldRead.player_list(mut pids)
@@ -687,6 +728,10 @@ pub fn on_world_load() needs { marrow.Core, marrow.Save } {
     sl[0u64].tracks.clear()
     sl[0u64].rates.clear()
     sl[0u64].acc_specs_done = false
+    sl[0u64].def_comps_done = false
+    sl[0u64].boomerangs.clear()
+    sl[0u64].lucky_leases.clear()
+    sl[0u64].pending_invuln.clear()
     client_ui_clear(mut sl[0u64].ui)
     release_state(move lease)
 }
@@ -757,6 +802,64 @@ pub fn on_server_tick() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite
         acc_register_quiver_specs(sl[0u64].cat)
         sl[0u64].acc_specs_done = true
     }
+    if !sl[0u64].def_comps_done {
+        // Match vanilla tipped arrow 1/8th potion duration scale on all 9 tipped arrows/bolts.
+        let ai_i: u64 = 0u64
+        while ai_i < AMMO_COUNT {
+            let sp: AmmoSpec = ammo_spec(ai_i.to_u8())
+            if sp.tipped {
+                let _ = marrow.WorldWrite.item_set_default_components_snbt(
+                    content.id_hash(MOD_ID, sp.path),
+                    "{\"minecraft:potion_duration_scale\":0.125f}",
+                )
+            }
+            ai_i += 1u64
+        }
+        sl[0u64].def_comps_done = true
+    }
+
+    // Apply deferred `QuickStrike` invulnerability-time reductions after `LivingEntity.hurtServer`
+    // has dealt damage and set vanilla `damageCooldownTime = 20`.
+    if sl[0u64].pending_invuln.len() > 0u64 {
+        let pi: u64 = 0u64
+        while pi < sl[0u64].pending_invuln.len() {
+            let (tid, ticks): (u64, i32) = sl[0u64].pending_invuln[pi]
+            let adj: i32 = if ticks > 1i32 { ticks - 1i32 } else { 0i32 }
+            let _ = marrow.WorldWrite.entity_set_invulnerable_time(tid, adj)
+            pi += 1u64
+        }
+        sl[0u64].pending_invuln.clear()
+    }
+
+    // Expire temporary `Lucky Throw` looting-bonus leases.
+    if sl[0u64].lucky_leases.len() > 0u64 {
+        let keep: Vec<LuckyLease> = Vec.new<LuckyLease>()
+        let li: u64 = 0u64
+        while li < sl[0u64].lucky_leases.len() {
+            let ll: LuckyLease = sl[0u64].lucky_leases[li]
+            if now >= ll.expire_tick {
+                let _ = marrow.WorldWrite.entity_set_traits(ll.owner, 0u32, 0u32, 0i16, 0i16)
+            } else {
+                keep.push(ll)
+            }
+            li += 1u64
+        }
+        sl[0u64].lucky_leases = move keep
+    }
+
+    // Prune stale boomerang trackers every 40 ticks.
+    if (now % 40u64) == 0u64 && sl[0u64].boomerangs.len() > 0u64 {
+        let keep_b: Vec<BoomerangTrack> = Vec.new<BoomerangTrack>()
+        let bi: u64 = 0u64
+        while bi < sl[0u64].boomerangs.len() {
+            let bt: BoomerangTrack = sl[0u64].boomerangs[bi]
+            if now <= bt.last_tick + 60u64 {
+                keep_b.push(bt)
+            }
+            bi += 1u64
+        }
+        sl[0u64].boomerangs = move keep_b
+    }
 
     let pids: [u32; 128] = [0u32; 128]
     let n: u32 = marrow.WorldRead.player_list(mut pids)
@@ -788,41 +891,36 @@ pub fn on_server_tick() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite
             send_use_state(sl[0u64], pid, 0u64, 0u16, 0u16, false)
         }
 
-        // Live `AttributeInstance` modifiers (transient, auto-cleaned on unload).
+        // Default Reach / Sweep / Lightweight / Heavy modifiers are declared in `MEXT`/`MIAM`
+        // (applied on exact equip tick and shown in vanilla tooltips). Only apply a transient
+        // delta modifier when the server config overrides default reach or sweep values.
         let eid: ai.EntityId = entity_id_of_u32(pid)
-        let want_reach: f64 = compute_reach_bonus(main_traits, sl[0u64].cfg)
-        if want_reach != sl[0u64].tracks[ti].applied_reach {
-            if want_reach > 0.0f64 {
-                let _ = marrow.WorldWrite.entity_attr_modifier_set(eid, sl[0u64].cat.h_attr_reach, "spartanweaponry:reach", want_reach, marrow.ATTR_OP_ADD_VALUE, false)
+        let def_cfg: SwConfig = config_default()
+        let reach_delta: f64 = compute_reach_bonus(main_traits, sl[0u64].cfg) - compute_reach_bonus(main_traits, def_cfg)
+        if reach_delta != sl[0u64].tracks[ti].applied_reach {
+            if reach_delta != 0.0f64 {
+                let _ = marrow.WorldWrite.entity_attr_modifier_set(eid, sl[0u64].cat.h_attr_reach, "spartanweaponry:reach_cfg", reach_delta, marrow.ATTR_OP_ADD_VALUE, false)
             } else {
-                let _ = marrow.WorldWrite.entity_attr_modifier_remove(eid, sl[0u64].cat.h_attr_reach, "spartanweaponry:reach")
+                let _ = marrow.WorldWrite.entity_attr_modifier_remove(eid, sl[0u64].cat.h_attr_reach, "spartanweaponry:reach_cfg")
             }
-            sl[0u64].tracks[ti].applied_reach = want_reach
+            sl[0u64].tracks[ti].applied_reach = reach_delta
         }
 
-        let want_speed: f64 = compute_speed_mod(main_traits).to_f64()
-        if want_speed != sl[0u64].tracks[ti].applied_speed {
-            if want_speed != 0.0f64 {
-                let _ = marrow.WorldWrite.entity_attr_modifier_set(eid, sl[0u64].cat.h_attr_speed, "spartanweaponry:speed_mod", want_speed, marrow.ATTR_OP_ADD_MULTIPLIED_BASE, false)
-            } else {
-                let _ = marrow.WorldWrite.entity_attr_modifier_remove(eid, sl[0u64].cat.h_attr_speed, "spartanweaponry:speed_mod")
-            }
-            sl[0u64].tracks[ti].applied_speed = want_speed
-        }
-
-        let want_sweep: f64 = if (main_traits & (TRAIT_SWEEP_2 | TRAIT_SWEEP_3)) != 0u64 {
+        let sweep_delta: f64 = if (main_traits & (TRAIT_SWEEP_2 | TRAIT_SWEEP_3)) != 0u64
+            && (sl[0u64].cfg.sweep2_pct != def_cfg.sweep2_pct || sl[0u64].cfg.sweep3_pct != def_cfg.sweep3_pct)
+        {
             let ad: f64 = marrow.WorldRead.entity_attr_value(eid, sl[0u64].cat.h_attr_damage) ?? 1.0f64
-            compute_sweep_ratio(main_traits, ad.to_f32(), sl[0u64].cfg)
+            compute_sweep_ratio(main_traits, ad.to_f32(), sl[0u64].cfg) - compute_sweep_ratio(main_traits, ad.to_f32(), def_cfg)
         } else {
             0.0f64
         }
-        if want_sweep != sl[0u64].tracks[ti].applied_sweep {
-            if want_sweep > 0.0f64 {
-                let _ = marrow.WorldWrite.entity_attr_modifier_set(eid, sl[0u64].cat.h_attr_sweep, "spartanweaponry:sweep", want_sweep, marrow.ATTR_OP_ADD_VALUE, false)
+        if sweep_delta != sl[0u64].tracks[ti].applied_sweep {
+            if sweep_delta != 0.0f64 {
+                let _ = marrow.WorldWrite.entity_attr_modifier_set(eid, sl[0u64].cat.h_attr_sweep, "spartanweaponry:sweep_cfg", sweep_delta, marrow.ATTR_OP_ADD_VALUE, false)
             } else {
-                let _ = marrow.WorldWrite.entity_attr_modifier_remove(eid, sl[0u64].cat.h_attr_sweep, "spartanweaponry:sweep")
+                let _ = marrow.WorldWrite.entity_attr_modifier_remove(eid, sl[0u64].cat.h_attr_sweep, "spartanweaponry:sweep_cfg")
             }
-            sl[0u64].tracks[ti].applied_sweep = want_sweep
+            sl[0u64].tracks[ti].applied_sweep = sweep_delta
         }
 
         // Two-Handed Mining Fatigue when both hands are occupied.
@@ -878,6 +976,7 @@ pub fn on_client_tick() needs { marrow.Core, marrow.Input, marrow.Ui, marrow.Gpu
         item_id_cache_refresh(mut sl[0u64].item_ids)
     }
 
+
     let scr_open: bool = marrow.Ui.gui_screen_open()
     let scr_id: u32 = marrow.Ui.gui_screen_id()
 
@@ -930,6 +1029,11 @@ pub fn on_client_tick() needs { marrow.Core, marrow.Input, marrow.Ui, marrow.Gpu
     let pn: u32 = marrow.WorldRead.player_list(mut pids)
     if pn > 0u32 && pids[0u64] != 0u32 {
         let lpid: u32 = pids[0u64]
+        if !sl[0u64].ui.creative_tabs_done && sl[0u64].item_ids.loaded && marrow.WorldRead.player_vitals(lpid).is_some() {
+            if populate_creative_tab_variants(sl[0u64].cat) {
+                sl[0u64].ui.creative_tabs_done = true
+            }
+        }
         let wh: u64 = 0u64
         let wm: u32 = 0u32
         if marrow.WorldRead.player_uuid(lpid) is .Some((uhi, ulo)) {
@@ -1009,6 +1113,7 @@ pub fn on_hud_2d() needs { marrow.Core, marrow.Ui, marrow.Input, marrow.WorldRea
     }
     let scr_open: bool = marrow.Ui.gui_screen_open()
     let scr_id: u32 = marrow.Ui.gui_screen_id()
+    let want_sup: u32 = 0u32
 
     if sl[0u64].ui.quiver_open && scr_open && scr_id == SCREEN_ID_QUIVER.to_u32() {
         let ui_tmp: ClientUiState = std.mem.replace<ClientUiState>(mut sl[0u64].ui, client_ui_new())
@@ -1040,8 +1145,12 @@ pub fn on_hud_2d() needs { marrow.Core, marrow.Ui, marrow.Input, marrow.WorldRea
         let pids: [u32; 4] = [0u32; 4]
         let pn: u32 = marrow.WorldRead.player_list(mut pids)
         if pn > 0u32 {
-            render_ingame_hud(sl[0u64].ui, sl[0u64].cat, sl[0u64].cfg, sl[0u64].item_ids, pids[0u64])
+            want_sup = render_ingame_hud(sl[0u64].ui, sl[0u64].cat, sl[0u64].cfg, sl[0u64].item_ids, pids[0u64])
         }
+    }
+    if want_sup != sl[0u64].ui.last_hud_suppress {
+        let _ = marrow.Ui.set_hud_suppress(want_sup)
+        sl[0u64].ui.last_hud_suppress = want_sup
     }
     release_state(move lease)
 }
@@ -1124,6 +1233,10 @@ pub fn on_block_interact() needs { marrow.Core, marrow.WorldRead, marrow.WorldWr
     // 2. Mob head placed against a horizontal wall face (2=north, 3=south, 4=west, 5=east).
     if ev.face >= 2u8 && ev.face <= 5u8 {
         if catalog_lookup(sl[0u64].cat, ev.item_hash) is .Some(.Head { idx }) {
+            if head_uses_mskl(idx) {
+                release_state(move lease)
+                return
+            }
             let hs: HeadSpec = head_spec(idx)
             let (dx, dz, fname): (i32, i32, str) = match ev.face {
                 2u8 => (0i32, -1i32, "north"),
@@ -1160,6 +1273,7 @@ pub fn on_block_interact() needs { marrow.Core, marrow.WorldRead, marrow.WorldWr
 priv fn do_hammer_slam(st: LiveState, ev: marrow.EventContext) needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite } {
     let pid: u32 = ev.player_id
     if marrow.WorldRead.player_item_cooldown(pid, ev.item_hash) > 0.0f32 { return }
+    if marrow.WorldRead.player_attack_strength(pid, 0.0f32) < 1.0f32 { return }
     let (hx, hy, hz): (f64, f64, f64) = match marrow.Core.event_hit() {
         .Some(eh) => if eh.valid != 0u8 {
             (ev.x.to_f64() + eh.hit_x.to_f64(), ev.y.to_f64() + eh.hit_y.to_f64(), ev.z.to_f64() + eh.hit_z.to_f64())
@@ -1198,47 +1312,189 @@ priv fn do_hammer_slam(st: LiveState, ev: marrow.EventContext) needs { marrow.Co
     let _ = marrow.WorldWrite.player_swing(pid, ev.hand)
     marrow.WorldWrite.play_sound(st.cat.h_snd_hammer_slam, 0u64, ev.dim, hp, 1.0f32, 0.6f32, 0u16)
     let _ = marrow.WorldWrite.spawn_particle(ev.dim, st.cat.h_part_explosion, hp, delta, 0.5f32, 8u32, 0u64, 0u32)
+    let _ = marrow.WorldWrite.player_reset_attack_strength(pid)
     let _ = marrow.WorldWrite.player_set_item_cooldown(pid, ev.item_hash, 60i32)
     let _ = marrow.WorldWrite.player_award_stat(pid, marrow.STAT_ITEM_USED, ev.item_hash, 1i32)
     marrow.Core.cancel_event()
 }
 
-priv fn do_longbow_release(mut st: LiveState, ev: marrow.EventContext, charge: i32) needs { marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
+priv fn look_dir_vec(yaw_deg: f32, pitch_deg: f32, speed: f64) -> marrow.Vec3d {
+    let yr: f64 = yaw_deg.to_f64() * 0.017453292519943295f64
+    let pr: f64 = pitch_deg.to_f64() * 0.017453292519943295f64
+    marrow.Vec3d {
+        x: -std.f64.sin(yr) * std.f64.cos(pr) * speed
+        y: -std.f64.sin(pr) * speed
+        z: std.f64.cos(yr) * std.f64.cos(pr) * speed
+    }
+}
+
+priv fn read_potion_id_from_meta(meta_id: u32) -> str needs { marrow.WorldRead } {
+    if meta_id == 0u32 || meta_id == META_INVALID { return "" }
+    let kh: u64 = prim.id_hash_full(component.KEY_POTION_CONTENTS)
+    let buf: [u8; 256] = [0u8; 256]
+    let n: i64 = marrow.WorldRead.component_read(meta_id, kh, mut buf)
+    if n <= 3i64 || n > 256i64 { return "" }
+    let len: u64 = n.to_u64()
+    // Either TAG_String (`8, len_be, bytes`) or named TAG_Compound containing TAG_String "potion".
+    if buf[0u64] == 8u8 {
+        let sl: u64 = ((buf[1u64].to_u64()) << 8u64) | buf[2u64].to_u64()
+        if 3u64 + sl <= len {
+            return std.text.from_utf8_slice(buf[3u64..(3u64 + sl)]) ?? ""
+        }
+        return ""
+    }
+    if buf[0u64] == 10u8 && len >= 12u64 {
+        let p: u64 = 3u64
+        while p + 3u64 <= len {
+            let tag: u8 = buf[p]
+            if tag == 0u8 { break }
+            let kl: u64 = ((buf[p + 1u64].to_u64()) << 8u64) | buf[p + 2u64].to_u64()
+            p += 3u64
+            if p + kl > len { break }
+            let kname: str = std.text.from_utf8_slice(buf[p..(p + kl)]) ?? ""
+            p += kl
+            if tag == 8u8 {
+                if p + 2u64 > len { break }
+                let vl: u64 = ((buf[p].to_u64()) << 8u64) | buf[p + 1u64].to_u64()
+                p += 2u64
+                if p + vl > len { break }
+                if kname == "potion" {
+                    return std.text.from_utf8_slice(buf[p..(p + vl)]) ?? ""
+                }
+                p += vl
+            } else if tag == 3u8 {
+                p += 4u64
+            } else {
+                break
+            }
+        }
+    }
+    ""
+}
+
+/// Reads a `TAG_String` field matching `want_key` anywhere inside a bounded raw NBT buffer.
+priv fn nbt_scan_string_field(buf: [u8], len: u64, want_key: str) -> str {
+    let kl: u64 = want_key.len()
+    if kl == 0u64 || len < kl + 5u64 { return "" }
+    let i: u64 = 0u64
+    while i + 3u64 + kl + 2u64 <= len {
+        if buf[i] == 8u8 {
+            let fkl: u64 = ((buf[i + 1u64].to_u64()) << 8u64) | buf[i + 2u64].to_u64()
+            if fkl == kl {
+                let m: bool = true
+                let k: u64 = 0u64
+                while k < kl {
+                    if buf[i + 3u64 + k] != want_key.byte(k) { m = false; break }
+                    k += 1u64
+                }
+                if m {
+                    let vp: u64 = i + 3u64 + kl
+                    let vl: u64 = ((buf[vp].to_u64()) << 8u64) | buf[vp + 1u64].to_u64()
+                    if vl > 0u64 && vl <= 128u64 && vp + 2u64 + vl <= len {
+                        return std.text.from_utf8_slice(buf[(vp + 2u64)..(vp + 2u64 + vl)]) ?? ""
+                    }
+                }
+            }
+        }
+        i += 1u64
+    }
+    ""
+}
+
+/// Checks whether vanilla `CrossbowItem.onUseTick` already loaded `minecraft:charged_projectiles`
+/// into `meta_id`. Returns `(bolt_idx, bolt_count, potion_id)` when non-empty.
+priv fn read_charged_bolt_from_meta(cat: Catalog, meta_id: u32) -> Option<(u8, u8, str)> needs { marrow.WorldRead } {
+    if meta_id == 0u32 || meta_id == META_INVALID { return .None }
+    let kh: u64 = prim.id_hash_full("minecraft:charged_projectiles")
+    let buf: [u8; 512] = [0u8; 512]
+    let n: i64 = marrow.WorldRead.component_read(meta_id, kh, mut buf)
+    if n < 6i64 || n > 512i64 { return .None }
+    let len: u64 = n.to_u64()
+    if buf[0u64] != 9u8 || buf[1u64] != 10u8 { return .None } // TAG_List of TAG_Compound
+    let cnt_u: u32 = ((buf[2u64].to_u32()) << 24u32) | ((buf[3u64].to_u32()) << 16u32)
+        | ((buf[4u64].to_u32()) << 8u32) | buf[5u64].to_u32()
+    if cnt_u == 0u32 || cnt_u > 16u32 { return .None }
+    let id_s: str = nbt_scan_string_field(buf, len, "id")
+    if id_s.is_empty() { return .None }
+    let ih: u64 = prim.id_hash_full(id_s)
+    let bidx: u8 = match catalog_lookup(cat, ih) {
+        .Some(.Ammo { idx, is_bolt, .. }) => if is_bolt { idx } else { 11u8 },
+        _ => 11u8,
+    }
+    let pot_s: str = if ammo_spec(bidx).tipped { nbt_scan_string_field(buf, len, "potion") } else { "" }
+    let bcnt: u8 = if cnt_u >= 3u32 { 3u8 } else { 1u8 }
+    .Some((bidx, bcnt, pot_s))
+}
+
+priv fn do_longbow_release(mut st: LiveState, ev: marrow.EventContext, charge: i32) needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
     let pid: u32 = ev.player_id
     let creative: bool = (ev.flags & EV_CREATIVE) != 0u32
     let inf: bool = item_ench_level(ev.item_hash, ev.meta_id, st.cat.h_ench_infinity) > 0u32
     let found: Option<(u16, marrow.StackHandle)> = find_ammo_slot(st.cat, pid, false)
     let (has_slot, ammo_slot, ammo_hash, ammo_count, ammo_meta): (bool, u16, u64, u32, u32) = match found {
         .Some((sl_i, sh)) => (true, sl_i, sh.key.bits, sh.amount.to_u32(), stack_meta(sh)),
-        .None => if creative || inf { (false, 0u16, st.cat.h_mc_arrow, 1u32, 0u32) } else { return },
+        .None => if creative || inf { (false, 0u16, st.cat.h_mc_arrow, 1u32, 0u32) } else { marrow.Core.cancel_event(); return },
     }
     let f: f32 = compute_longbow_speed(charge)
-    if f < 0.1f32 { return }
-
-    // Custom Spartan Weaponry arrows require `GAP-SW-01` (custom `AbstractArrow` entity base).
-    // Never fake them or consume the player's ammo.
-    if !catalog_is_vanilla_arrow(st.cat, ammo_hash) {
-        send_msg(mut st, pid, true, "Custom arrow launch requires upcoming Marrow core projectile support (GAP-SW-01).")
+    if f < 0.1f32 {
+        marrow.Core.cancel_event()
         return
     }
-    let .Some((pos, yaw, pitch)) = marrow.WorldRead.player_pose(pid) else { return }
+    // Let `MarrowBowItem.super.releaseUsing` (with `velocityMult = 1.25`) handle vanilla tipped arrows natively
+    // so full `PotionContents`, `Owner`, `Power`, `Punch`, and `Flame` are preserved.
+    if ammo_hash == st.cat.h_mc_tipped_arrow {
+        return
+    }
+    let .Some((pos, yaw, pitch)) = marrow.WorldRead.player_pose(pid) else {
+        marrow.Core.cancel_event()
+        return
+    }
     let eye_h: f64 = (marrow.WorldRead.player_eye_height(pid) ?? 1.62f32).to_f64()
-    let yr: f64 = yaw.to_f64() * 0.017453292519943295f64
-    let pr: f64 = pitch.to_f64() * 0.017453292519943295f64
-    let speed: f64 = (f * 3.0f32).to_f64()
-    let vx: f64 = -std.f64.sin(yr) * std.f64.cos(pr) * speed
-    let vy: f64 = -std.f64.sin(pr) * speed
-    let vz: f64 = std.f64.cos(yr) * std.f64.cos(pr) * speed
     let spawn_pos: marrow.Vec3d = marrow.Vec3d { x: pos.x, y: pos.y + eye_h - 0.1f64, z: pos.z }
     let pwr: u32 = item_ench_level(ev.item_hash, ev.meta_id, st.cat.h_ench_power)
-    let dmg: f32 = if pwr > 0u32 { 2.0f32 + pwr.to_f32() * 0.5f32 + 0.5f32 } else { 2.0f32 }
-    let crit: i32 = if f >= 1.25f32 { 1i32 } else { 0i32 }
-    let flame: i32 = if item_ench_level(ev.item_hash, ev.meta_id, st.cat.h_ench_flame) > 0u32 { 2000i32 } else { 0i32 }
+    let pwr_bonus: f32 = if pwr > 0u32 { pwr.to_f32() * 0.5f32 + 0.5f32 } else { 0.0f32 }
+    let is_crit: bool = f >= 1.25f32
+    let has_flame: bool = item_ench_level(ev.item_hash, ev.meta_id, st.cat.h_ench_flame) > 0u32
     let free_shot: bool = creative || (inf && ammo_hash == st.cat.h_mc_arrow)
-    let pickup: i32 = if free_shot { 2i32 } else { 1i32 }
-    let ent_hash: u64 = if ammo_hash == st.cat.h_mc_spectral_arrow { st.cat.h_mc_spectral_arrow } else { st.cat.h_mc_arrow }
-    let snbt: str = "{Motion:[${vx}d,${vy}d,${vz}d],damage:${dmg}d,crit:${crit}b,pickup:${pickup}b,Fire:${flame}s}"
-    let _ = marrow.WorldWrite.spawn_entity_nbt(ev.dim, spawn_pos, ent_hash, snbt)
+
+    if catalog_is_vanilla_arrow(st.cat, ammo_hash) {
+        let vel: marrow.Vec3d = look_dir_vec(yaw, pitch, (f * 3.0f32).to_f64())
+        let dmg: f32 = 2.0f32 + pwr_bonus
+        let crit: i32 = if is_crit { 1i32 } else { 0i32 }
+        let flame: i32 = if has_flame { 2000i32 } else { 0i32 }
+        let pickup: i32 = if free_shot { 2i32 } else { 1i32 }
+        let ent_hash: u64 = if ammo_hash == st.cat.h_mc_spectral_arrow { st.cat.h_mc_spectral_arrow } else { st.cat.h_mc_arrow }
+        let snbt: str = "{Motion:[${vel.x}d,${vel.y}d,${vel.z}d],damage:${dmg}d,crit:${crit}b,pickup:${pickup}b,Fire:${flame}s}"
+        let _ = marrow.WorldWrite.spawn_entity_nbt(ev.dim, spawn_pos, ent_hash, snbt)
+    } else if catalog_lookup(st.cat, ammo_hash) is .Some(.Ammo { idx, is_bolt, .. }) {
+        if is_bolt { marrow.Core.cancel_event(); return }
+        let sp: AmmoSpec = ammo_spec(idx)
+        let speed: f64 = (f * 3.0f32 * sp.range_mult).to_f64()
+        let spec: marrow.ProjectileSpawnSpec = marrow.projectile_spawn_spec_default()
+        spec.dim = ev.dim
+        spec.entity_type_hash = content.id_hash(MOD_ID, sp.base_path)
+        spec.owner_eid = entity_id_of_u32(pid).bits
+        spec.pos = spawn_pos
+        spec.vel = look_dir_vec(yaw, pitch, speed)
+        spec.item_hash = ammo_hash
+        spec.meta_id = ammo_meta
+        spec.weapon_hash = ev.item_hash
+        spec.weapon_meta_id = ev.meta_id
+        spec.inaccuracy = 1.0f32
+        spec.base_damage = sp.base_damage + pwr_bonus
+        spec.pickup_mode = if free_shot || sp.explosive { marrow.PROJ_PICKUP_CREATIVE_ONLY } else { marrow.PROJ_PICKUP_ALLOWED }
+        spec.flags = if is_crit { marrow.PROJ_SPAWN_CRIT } else { 0u8 }
+        spec.fire_secs = if has_flame { 100u16 } else { 0u16 }
+        let spawned: u64 = marrow.WorldWrite.spawn_projectile_ex(spec)
+        if spawned == 0u64 {
+            marrow.Core.cancel_event()
+            return
+        }
+    } else {
+        // Another mod's `#minecraft:arrows` `ArrowItem`: delegate to `MarrowBowItem.super.releaseUsing`.
+        return
+    }
+
     let pitch_s: f32 = 1.0f32 / (rng_next_f32(mut st.rng) * 0.4f32 + 1.2f32) + f * 0.5f32
     marrow.WorldWrite.play_sound(st.cat.h_snd_arrow_shoot, 0u64, ev.dim, pos, 1.0f32, pitch_s, 0u16)
     if !creative {
@@ -1249,16 +1505,94 @@ priv fn do_longbow_release(mut st: LiveState, ev: marrow.EventContext, charge: i
         let _ = marrow.WorldWrite.set_player_slot(pid, ammo_slot, make_handle(ammo_hash, nc, ammo_meta))
     }
     let _ = marrow.WorldWrite.player_award_stat(pid, marrow.STAT_ITEM_USED, ev.item_hash, 1i32)
+    marrow.Core.cancel_event()
 }
 
-priv fn do_crossbow_release(mut st: LiveState, ev: marrow.EventContext, traits: u64, charge: i32) needs { marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
+priv fn do_crossbow_release(mut st: LiveState, ev: marrow.EventContext, traits: u64, charge: i32) needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
+    marrow.Core.cancel_event()
     let pid: u32 = ev.player_id
     let creative: bool = (ev.flags & EV_CREATIVE) != 0u32
     let snbt: str = read_custom_data_snbt(ev.item_hash, ev.meta_id)
     let xm: CrossbowMeta = parse_crossbow_meta(snbt)
+    let hslot: u16 = hand_slot(pid, ev.hand)
+
     if xm.charged {
-        // Custom bolt entity requires `GAP-SW-01`; keep loaded bolt intact without faking a shot.
-        send_msg(mut st, pid, true, "Heavy Crossbow bolt firing requires upcoming Marrow core projectile support (GAP-SW-01).")
+        let .Some((pos, yaw, pitch)) = marrow.WorldRead.player_pose(pid) else { return }
+        let eye_h: f64 = (marrow.WorldRead.player_eye_height(pid) ?? 1.62f32).to_f64()
+        let spawn_pos: marrow.Vec3d = marrow.Vec3d { x: pos.x, y: pos.y + eye_h - 0.1f64, z: pos.z }
+        let sp: AmmoSpec = ammo_spec(xm.bolt_idx)
+        let bolt_hash: u64 = content.id_hash(MOD_ID, sp.path)
+        let bolt_meta: u32 = if sp.tipped {
+            match snbt_get_str(snbt, "sw_bolt_pot") {
+                .Some(pot_id) => {
+                    let ps: str = "{\"minecraft:potion_contents\":{potion:\"$pot_id\"}}"
+                    let m: u32 = marrow.WorldWrite.component_intern_snbt(0u32, marrow.SNBT_ITEM_COMPONENTS, ps)
+                    if m == META_INVALID { 0u32 } else { m }
+                },
+                .None => 0u32,
+            }
+        } else { 0u32 }
+
+        let ss: u32 = item_ench_level(ev.item_hash, ev.meta_id, st.cat.h_ench_sharpshooter)
+        let aim_t: i32 = compute_crossbow_aim_ticks(traits, ss)
+        let inacc: f32 = if aim_t > 0i32 && charge < aim_t {
+            12.0f32 * ((aim_t - charge).to_f32() / aim_t.to_f32())
+        } else { 0.0f32 }
+        let pierce_u: u32 = item_ench_level(ev.item_hash, ev.meta_id, st.cat.h_ench_piercing)
+        let pierce: u8 = if pierce_u > 127u32 { 127u8 } else { pierce_u.to_u8() }
+        let speed: f64 = (4.5f32 * sp.range_mult).to_f64()
+        let shots: u8 = if xm.bolt_count == 3u8 { 3u8 } else { 1u8 }
+        let si: u8 = 0u8
+        let any_spawned: bool = false
+        while si < shots {
+            let yaw_off: f32 = if si == 1u8 { -10.0f32 } else if si == 2u8 { 10.0f32 } else { 0.0f32 }
+            let spec: marrow.ProjectileSpawnSpec = marrow.projectile_spawn_spec_default()
+            spec.dim = ev.dim
+            spec.entity_type_hash = content.id_hash(MOD_ID, sp.base_path)
+            spec.owner_eid = entity_id_of_u32(pid).bits
+            spec.pos = spawn_pos
+            spec.vel = look_dir_vec(yaw + yaw_off, pitch, speed)
+            spec.item_hash = bolt_hash
+            spec.meta_id = bolt_meta
+            spec.weapon_hash = ev.item_hash
+            spec.weapon_meta_id = ev.meta_id
+            spec.inaccuracy = inacc
+            spec.base_damage = sp.base_damage
+            spec.pierce_level = pierce
+            spec.armor_pierce_pct = sp.armor_pierce
+            // Side bolts from Multishot are creative-only pickup to prevent bolt duplication.
+            spec.pickup_mode = if creative || si > 0u8 { marrow.PROJ_PICKUP_CREATIVE_ONLY } else { marrow.PROJ_PICKUP_ALLOWED }
+            spec.flags = marrow.PROJ_SPAWN_CRIT
+            if marrow.WorldWrite.spawn_projectile_ex(spec) != 0u64 {
+                any_spawned = true
+            }
+            si += 1u8
+        }
+        if !any_spawned { return }
+        let clear_patch: str = build_crossbow_patch_snbt(crossbow_meta_empty())
+        let cleared_meta: u32 = marrow.WorldWrite.component_intern_snbt(ev.meta_id, marrow.SNBT_ITEM_COMPONENTS, clear_patch)
+        if cleared_meta != META_INVALID {
+            let _ = marrow.WorldWrite.set_player_slot(pid, hslot, make_handle(ev.item_hash, 1u32, cleared_meta))
+        }
+        if !creative {
+            let wear: u32 = if shots == 3u8 { 3u32 } else { 1u32 }
+            let _ = marrow.WorldWrite.damage_player_item(pid, hslot, wear)
+        }
+        let pitch_s: f32 = 1.0f32 / (rng_next_f32(mut st.rng) * 0.5f32 + 1.8f32) + 0.53f32
+        marrow.WorldWrite.play_sound(st.cat.h_snd_xbow_shoot, 0u64, ev.dim, pos, 1.0f32, pitch_s, 0u16)
+        let _ = marrow.WorldWrite.player_start_using_item(pid, marrow.USE_HAND_STOP)
+        let _ = marrow.WorldWrite.player_award_stat(pid, marrow.STAT_ITEM_USED, ev.item_hash, 1i32)
+        return
+    }
+
+    // In MC 26.4.1, `CrossbowItem.onUseTick` auto-loads `minecraft:charged_projectiles` (and
+    // consumes 1 bolt + plays `loading_end`) at 100% charge. Adopt it directly without consuming again.
+    if read_charged_bolt_from_meta(st.cat, ev.meta_id) is .Some((ab_idx, ab_cnt, ab_pot)) {
+        let patch: str = build_crossbow_patch_snbt_ex(CrossbowMeta { charged: true, bolt_idx: ab_idx, bolt_count: ab_cnt }, ab_pot)
+        let nm: u32 = marrow.WorldWrite.component_intern_snbt(ev.meta_id, marrow.SNBT_ITEM_COMPONENTS, patch)
+        if nm != META_INVALID {
+            let _ = marrow.WorldWrite.set_player_slot(pid, hslot, make_handle(ev.item_hash, 1u32, nm))
+        }
         return
     }
     let qc: u32 = item_ench_level(ev.item_hash, ev.meta_id, st.cat.h_ench_quick_charge)
@@ -1273,12 +1607,12 @@ priv fn do_crossbow_release(mut st: LiveState, ev: marrow.EventContext, traits: 
         .Some(.Ammo { idx, is_bolt, .. }) => if is_bolt { idx } else { 11u8 },
         _ => 11u8,
     }
+    let pot_id: str = if ammo_spec(bidx).tipped { read_potion_id_from_meta(bmeta) } else { "" }
     let multi: bool = item_ench_level(ev.item_hash, ev.meta_id, st.cat.h_ench_multishot) > 0u32
     let loaded_cnt: u8 = if multi { 3u8 } else { 1u8 }
-    let patch: str = build_crossbow_patch_snbt(CrossbowMeta { charged: true, bolt_idx: bidx, bolt_count: loaded_cnt })
+    let patch: str = build_crossbow_patch_snbt_ex(CrossbowMeta { charged: true, bolt_idx: bidx, bolt_count: loaded_cnt }, pot_id)
     let new_meta: u32 = marrow.WorldWrite.component_intern_snbt(ev.meta_id, marrow.SNBT_ITEM_COMPONENTS, patch)
     if new_meta == META_INVALID { return }
-    let hslot: u16 = hand_slot(pid, ev.hand)
     let _ = marrow.WorldWrite.set_player_slot(pid, hslot, make_handle(ev.item_hash, 1u32, new_meta))
     if !creative && has_slot {
         let nc: u32 = if bcnt <= 1u32 { 0u32 } else { bcnt - 1u32 }
@@ -1286,6 +1620,241 @@ priv fn do_crossbow_release(mut st: LiveState, ev: marrow.EventContext, traits: 
     }
     let pos: marrow.Vec3d = marrow.WorldRead.player_pos(pid)
     marrow.WorldWrite.play_sound(st.cat.h_snd_xbow_end, 0u64, ev.dim, pos, 1.0f32, 1.0f32, 0u16)
+}
+
+priv fn do_throwing_release(mut st: LiveState, ev: marrow.EventContext, arch: u8, mat: u8, traits: u64, raw_charge: i32) needs { marrow.WorldRead, marrow.WorldWrite } {
+    let pid: u32 = ev.player_id
+    let creative: bool = (ev.flags & EV_CREATIVE) != 0u32
+    let a: ArchetypeSpec = archetype_spec(arch)
+    let m: MaterialSpec = material_spec(mat)
+    let hslot: u16 = hand_slot(pid, ev.hand)
+    let .Some((pos, yaw, pitch)) = marrow.WorldRead.player_pose(pid) else { return }
+    let eye_h: f64 = (marrow.WorldRead.player_eye_height(pid) ?? 1.62f32).to_f64()
+    let spawn_pos: marrow.Vec3d = marrow.Vec3d { x: pos.x, y: pos.y + eye_h - 0.1f64, z: pos.z }
+    let total_dmg: f32 = (m.base_damage * a.damage_mult) + a.base_damage
+
+    if arch == ARCH_DAGGER {
+        let ch: i32 = if raw_charge > 5i32 { 5i32 } else { raw_charge }
+        if ch <= 2i32 { return }
+        let speed: f64 = (1.5f32 * (ch.to_f32() / 10.0f32 + 0.5f32)).to_f64()
+        let sharp: u32 = item_ench_level(ev.item_hash, ev.meta_id, st.cat.h_ench_sharpness)
+        let dmg: f32 = total_dmg + (if sharp > 0u32 { sharp.to_f32() * 0.5f32 + 0.5f32 } else { 0.0f32 })
+        let fa: u32 = item_ench_level(ev.item_hash, ev.meta_id, st.cat.h_ench_fire_aspect)
+        let spec: marrow.ProjectileSpawnSpec = marrow.projectile_spawn_spec_default()
+        spec.dim = ev.dim
+        spec.entity_type_hash = st.cat.h_ent_throwing_weapon
+        spec.owner_eid = entity_id_of_u32(pid).bits
+        spec.pos = spawn_pos
+        spec.vel = look_dir_vec(yaw, pitch, speed)
+        spec.item_hash = ev.item_hash
+        spec.meta_id = ev.meta_id
+        spec.weapon_hash = ev.item_hash
+        spec.weapon_meta_id = ev.meta_id
+        spec.damage_type_hash = st.cat.h_dmg_thrown_player
+        spec.inaccuracy = 0.5f32
+        spec.base_damage = dmg
+        spec.pickup_mode = if creative { marrow.PROJ_PICKUP_CREATIVE_ONLY } else { marrow.PROJ_PICKUP_ALLOWED }
+        spec.flags = 0u8
+        spec.fire_secs = if fa > 0u32 { 100u16 } else { 0u16 }
+        if marrow.WorldWrite.spawn_projectile_ex(spec) == 0u64 { return }
+        if !creative {
+            let _ = marrow.WorldWrite.set_player_slot(pid, hslot, marrow.stack_handle_empty())
+        }
+        let ps: f32 = 0.4f32 / (rng_next_f32(mut st.rng) * 0.4f32 + 0.8f32)
+        marrow.WorldWrite.play_sound(st.cat.h_snd_tw_throw, 0u64, ev.dim, pos, 0.5f32, ps, 0u16)
+        let _ = marrow.WorldWrite.player_award_stat(pid, marrow.STAT_ITEM_USED, ev.item_hash, 1i32)
+        return
+    }
+
+    if a.wtype != WTYPE_THROWING { return }
+    let exp_lvl: u32 = item_ench_level(ev.item_hash, ev.meta_id, st.cat.h_ench_expanse)
+    let max_a: i32 = compute_throwing_max_ammo(a.max_ammo, exp_lvl)
+    let tm: ThrowingMeta = parse_throwing_meta(read_custom_data_snbt(ev.item_hash, ev.meta_id), max_a)
+    if tm.ammo_used >= max_a { return }
+    let sc_lvl: u32 = item_ench_level(ev.item_hash, ev.meta_id, st.cat.h_ench_supercharge)
+    let max_ch: i32 = compute_throwing_charge_ticks(a.charge_ticks, traits, sc_lvl)
+    let ch: i32 = if raw_charge > max_ch { max_ch } else { raw_charge }
+    if ch <= 2i32 && max_ch > 2i32 { return }
+    if ch <= 0i32 { return }
+    let charge_perc: f32 = ch.to_f32() / max_ch.to_f32()
+
+    // Ensure stack carries a persistent linking UUID so picked-up/returned units merge cleanly.
+    if tm.uid_hi == 0u64 && tm.uid_lo == 0u64 {
+        tm.uid_hi = rng_next_u64(mut st.rng)
+        tm.uid_lo = rng_next_u64(mut st.rng)
+        if tm.uid_hi == 0u64 { tm.uid_hi = 1u64 }
+        tm.has_tag = true
+    }
+    let cur_dmg: i32 = match marrow.WorldRead.item_details_for(ev.item_hash, ev.meta_id) {
+        .Some(det) => det.damage.to_i32(),
+        .None => 0i32,
+    }
+    // Single-unit non-original copy carried by the projectile (preserves enchantments & current unit wear).
+    let unit_tm: ThrowingMeta = ThrowingMeta {
+        ammo_used: max_a - 1i32, original: false, has_tag: true, uid_hi: tm.uid_hi, uid_lo: tm.uid_lo,
+    }
+    let unit_patch: str = build_throwing_patch_snbt(unit_tm, max_a, cur_dmg)
+    let unit_meta: u32 = marrow.WorldWrite.component_intern_snbt(ev.meta_id, marrow.SNBT_ITEM_COMPONENTS, unit_patch)
+    if unit_meta == META_INVALID { return }
+
+    let propel: u32 = item_ench_level(ev.item_hash, ev.meta_id, st.cat.h_ench_propel)
+    let razors: u32 = item_ench_level(ev.item_hash, ev.meta_id, st.cat.h_ench_razors_edge)
+    let incen: u32 = item_ench_level(ev.item_hash, ev.meta_id, st.cat.h_ench_incendiary)
+    let hydro: u32 = item_ench_level(ev.item_hash, ev.meta_id, st.cat.h_ench_hydrodynamic)
+    let loy: u32 = item_ench_level(ev.item_hash, ev.meta_id, st.cat.h_ench_loyalty)
+
+    let throw_mult: f32 = if (traits & TRAIT_BONUS_THROWN_2) != 0u64 { st.cfg.throw_javelin_mult }
+        else if (traits & TRAIT_BONUS_THROWN_1) != 0u64 { st.cfg.throw_mult }
+        else { 1.0f32 }
+    let dmg_mult: f32 = (throw_mult - 1.0f32) * charge_perc + 1.0f32
+    let dmg: f32 = total_dmg * dmg_mult + (if razors > 0u32 { razors.to_f32() * 0.5f32 + 0.5f32 } else { 0.0f32 })
+    let speed: f64 = (a.throw_velocity * (propel.to_f32() * 0.2f32 + 1.0f32) * (charge_perc * 0.9f32 + 0.1f32)).to_f64()
+
+    let (ent_h, snd_h): (u64, u64) = match arch {
+        17u8 => (st.cat.h_ent_throwing_knife, st.cat.h_snd_knife_throw),
+        18u8 => (st.cat.h_ent_tomahawk, st.cat.h_snd_toma_throw),
+        19u8 => (st.cat.h_ent_javelin, st.cat.h_snd_jav_throw),
+        _ => (st.cat.h_ent_boomerang, st.cat.h_snd_boom_throw),
+    }
+    let is_boom: bool = arch == ARCH_BOOMERANG
+    let spec: marrow.ProjectileSpawnSpec = marrow.projectile_spawn_spec_default()
+    spec.dim = ev.dim
+    spec.entity_type_hash = ent_h
+    spec.owner_eid = entity_id_of_u32(pid).bits
+    spec.pos = spawn_pos
+    spec.vel = look_dir_vec(yaw, pitch, if is_boom { speed * 0.65f64 } else { speed })
+    spec.item_hash = ev.item_hash
+    spec.meta_id = unit_meta
+    spec.weapon_hash = ev.item_hash
+    spec.weapon_meta_id = ev.meta_id
+    spec.damage_type_hash = st.cat.h_dmg_thrown_player
+    spec.inaccuracy = 0.5f32
+    spec.base_damage = dmg
+    spec.water_inertia = if hydro > 0u32 { 0.98f32 } else { 0.0f32 }
+    spec.pickup_mode = if creative { marrow.PROJ_PICKUP_CREATIVE_ONLY } else { marrow.PROJ_PICKUP_ALLOWED }
+    let loy_u8: u8 = if loy > 10u32 { 10u8 } else { loy.to_u8() }
+    spec.loyalty_level = if is_boom && loy_u8 < 2u8 { 2u8 } else { loy_u8 }
+    spec.flags = if is_boom { marrow.PROJ_SPAWN_NO_GRAVITY | marrow.PROJ_SPAWN_TICK_HOOK } else { 0u8 }
+    spec.fire_secs = if incen > 0u32 { 100u16 } else { 0u16 }
+
+    let spawned: u64 = marrow.WorldWrite.spawn_projectile_ex(spec)
+    if spawned == 0u64 { return }
+
+    if is_boom && st.boomerangs.len() < 128u64 {
+        let max_d: f64 = (ch.to_f64() / 5.0f64) * 2.0f64 + 3.0f64 + propel.to_f64() * 3.0f64
+        st.boomerangs.push(BoomerangTrack {
+            proj_bits: spawned,
+            max_dist: max_d,
+            caught: 0u8,
+            last_tick: st.server_tick,
+            returning: false,
+            hydro: hydro > 0u32,
+            carried: [0u64; 4],
+        })
+    }
+
+    if !creative {
+        let new_used: i32 = tm.ammo_used + 1i32
+        if new_used >= max_a && !tm.original {
+            let _ = marrow.WorldWrite.set_player_slot(pid, hslot, marrow.stack_handle_empty())
+        } else {
+            let ntm: ThrowingMeta = tm
+            ntm.ammo_used = new_used
+            let patch: str = build_throwing_patch_snbt(ntm, max_a, 0i32)
+            let nm: u32 = marrow.WorldWrite.component_intern_snbt(ev.meta_id, marrow.SNBT_ITEM_COMPONENTS, patch)
+            if nm != META_INVALID {
+                let _ = marrow.WorldWrite.set_player_slot(pid, hslot, make_handle(ev.item_hash, 1u32, nm))
+            }
+        }
+    }
+    let ps: f32 = 0.4f32 / (rng_next_f32(mut st.rng) * 0.4f32 + 0.8f32)
+    marrow.WorldWrite.play_sound(snd_h, 0u64, ev.dim, pos, 0.5f32, ps, 0u16)
+    let _ = marrow.WorldWrite.player_award_stat(pid, marrow.STAT_ITEM_USED, ev.item_hash, 1i32)
+}
+
+priv fn do_dynamite_throw(mut st: LiveState, ev: marrow.EventContext) needs { marrow.WorldRead, marrow.WorldWrite } {
+    let pid: u32 = ev.player_id
+    let creative: bool = (ev.flags & EV_CREATIVE) != 0u32
+    let .Some((pos, yaw, pitch)) = marrow.WorldRead.player_pose(pid) else { return }
+    let eye_h: f64 = (marrow.WorldRead.player_eye_height(pid) ?? 1.62f32).to_f64()
+    let fuse: u16 = if st.cfg.fuse_ticks_dynamite < 1i32 { 60u16 }
+        else if st.cfg.fuse_ticks_dynamite > 600i32 { 600u16 }
+        else { st.cfg.fuse_ticks_dynamite.to_u16() }
+    let spec: marrow.ProjectileSpawnSpec = marrow.projectile_spawn_spec_default()
+    spec.dim = ev.dim
+    spec.entity_type_hash = st.cat.h_ent_dynamite
+    spec.owner_eid = entity_id_of_u32(pid).bits
+    spec.pos = marrow.Vec3d { x: pos.x, y: pos.y + eye_h - 0.1f64, z: pos.z }
+    spec.vel = look_dir_vec(yaw, pitch, 0.75f64)
+    spec.item_hash = ev.item_hash
+    spec.meta_id = 0u32
+    spec.inaccuracy = 1.0f32
+    spec.fuse_ticks = fuse
+    if marrow.WorldWrite.spawn_projectile_ex(spec) == 0u64 { return }
+    if !creative {
+        let hslot: u16 = hand_slot(pid, ev.hand)
+        let held: marrow.StackHandle = marrow.WorldRead.player_slot_get(pid, hslot)
+        let nc: u32 = if held.amount <= 1i64 { 0u32 } else { (held.amount - 1i64).to_u32() }
+        let _ = marrow.WorldWrite.set_player_slot(pid, hslot, make_handle(ev.item_hash, nc, ev.meta_id))
+    }
+    let ps: f32 = 0.4f32 / (rng_next_f32(mut st.rng) * 0.4f32 + 0.8f32)
+    marrow.WorldWrite.play_sound(st.cat.h_snd_snowball_throw, 0u64, ev.dim, pos, 0.5f32, ps, 0u16)
+    marrow.WorldWrite.play_sound(st.cat.h_snd_tnt_primed, 0u64, ev.dim, pos, 1.0f32, 1.0f32, 0u16)
+    let _ = marrow.WorldWrite.player_swing(pid, ev.hand)
+    let _ = marrow.WorldWrite.player_award_stat(pid, marrow.STAT_ITEM_USED, ev.item_hash, 1i32)
+}
+
+/// Attempts to merge a thrown/dropped throwing-weapon stack into an existing UUID-matching
+/// stack in `player_id`'s inventory (hotbar, main, offhand). Returns `true` when fully absorbed.
+priv fn merge_throwing_into_player(cat: Catalog, player_id: u32, item_hash: u64, meta_id: u32) -> bool needs { marrow.WorldRead, marrow.WorldWrite } {
+    let .Some(.Weapon { arch, .. }) = catalog_lookup(cat, item_hash) else { return false }
+    let a: ArchetypeSpec = archetype_spec(arch)
+    if a.wtype != WTYPE_THROWING { return false }
+    let in_exp: u32 = item_ench_level(item_hash, meta_id, cat.h_ench_expanse)
+    let in_max: i32 = compute_throwing_max_ammo(a.max_ammo, in_exp)
+    let in_tm: ThrowingMeta = parse_throwing_meta(read_custom_data_snbt(item_hash, meta_id), in_max)
+    if in_tm.uid_hi == 0u64 && in_tm.uid_lo == 0u64 { return false }
+    let in_ammo: i32 = if in_tm.ammo_used >= in_max { 0i32 } else { in_max - in_tm.ammo_used }
+    if in_ammo <= 0i32 { return false }
+    let in_dmg: i32 = match marrow.WorldRead.item_details_for(item_hash, meta_id) {
+        .Some(d) => d.damage.to_i32(),
+        .None => 0i32,
+    }
+
+    let idx: u64 = 0u64
+    while idx < 37u64 {
+        let sl: u16 = if idx < 36u64 { idx.to_u16() } else { SLOT_OFFHAND }
+        let sh: marrow.StackHandle = marrow.WorldRead.player_slot_get(player_id, sl)
+        if !marrow.stack_handle_is_empty(sh) && sh.key.bits == item_hash {
+            let sm: u32 = stack_meta(sh)
+            let s_exp: u32 = item_ench_level(item_hash, sm, cat.h_ench_expanse)
+            let s_max: i32 = compute_throwing_max_ammo(a.max_ammo, s_exp)
+            let s_tm: ThrowingMeta = parse_throwing_meta(read_custom_data_snbt(item_hash, sm), s_max)
+            if s_tm.uid_hi == in_tm.uid_hi && s_tm.uid_lo == in_tm.uid_lo && s_tm.ammo_used >= in_ammo {
+                let ntm: ThrowingMeta = s_tm
+                ntm.ammo_used = s_tm.ammo_used - in_ammo
+                let (s_dmg, max_d): (i32, i32) = match marrow.WorldRead.item_details_for(item_hash, sm) {
+                    .Some(d) => (d.damage.to_i32(), d.max_damage.to_i32()),
+                    .None => (0i32, 1i32),
+                }
+                let nd: i32 = if s_tm.ammo_used >= s_max { in_dmg } else {
+                    let sum: i32 = s_dmg + in_dmg
+                    if max_d > 0i32 && sum >= max_d {
+                        ntm.ammo_used = ntm.ammo_used + 1i32
+                        sum - max_d
+                    } else { sum }
+                }
+                let patch: str = build_throwing_patch_snbt(ntm, s_max, nd)
+                let nm: u32 = marrow.WorldWrite.component_intern_snbt(sm, marrow.SNBT_ITEM_COMPONENTS, patch)
+                if nm != META_INVALID {
+                    let _ = marrow.WorldWrite.set_player_slot(player_id, sl, make_handle(item_hash, 1u32, nm))
+                    return true
+                }
+            }
+        }
+        idx += 1u64
+    }
+    false
 }
 
 /// Item action hook (strictly dispatches sub-event flags before plain `useOn` / `use`).
@@ -1351,14 +1920,7 @@ pub fn on_item_action() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite
                 if !xm.charged {
                     let qc: u32 = item_ench_level(ev.item_hash, ev.meta_id, sl[0u64].cat.h_ench_quick_charge)
                     let full: i32 = compute_crossbow_load_ticks(traits, qc)
-                    let pos: marrow.Vec3d = marrow.WorldRead.player_pos(pid)
-                    if used >= 2i32 && sl[0u64].tracks[ti].xbow_sound_stage == 0u8 {
-                        marrow.WorldWrite.play_sound(sl[0u64].cat.h_snd_xbow_start, 0u64, ev.dim, pos, 0.5f32, 1.0f32, 0u16)
-                        sl[0u64].tracks[ti].xbow_sound_stage = 1u8
-                    } else if used * 2i32 >= full && sl[0u64].tracks[ti].xbow_sound_stage == 1u8 {
-                        marrow.WorldWrite.play_sound(sl[0u64].cat.h_snd_xbow_mid, 0u64, ev.dim, pos, 0.5f32, 1.0f32, 0u16)
-                        sl[0u64].tracks[ti].xbow_sound_stage = 2u8
-                    }
+                    // `MarrowCrossbowItem.super.onUseTick` plays vanilla charging sounds natively.
                     let ut: u16 = if used > 60000i32 { 60000u16 } else { used.to_u16() }
                     send_use_state(sl[0u64], pid, ev.item_hash, ut, full.to_u16(), ev.hand == 1u8)
                 }
@@ -1377,15 +1939,13 @@ pub fn on_item_action() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite
         send_use_state(sl[0u64], pid, 0u64, 0u16, 0u16, false)
         let rem: u32 = ev.block_state_id
         let charge: i32 = if rem >= USE_DURATION_HOLD { 0i32 } else { (USE_DURATION_HOLD - rem).to_i32() }
-        if kind is .Weapon { arch, traits, .. } {
+        if kind is .Weapon { arch, mat, traits } {
             if arch == ARCH_LONGBOW {
                 do_longbow_release(mut sl[0u64], ev, charge)
             } else if arch == ARCH_HEAVY_CROSSBOW {
                 do_crossbow_release(mut sl[0u64], ev, traits, charge)
             } else if arch == ARCH_DAGGER || archetype_spec(arch).wtype == WTYPE_THROWING {
-                if charge > 2i32 {
-                    send_msg(mut sl[0u64], pid, true, "Throwing weapon projectiles require upcoming Marrow core support (GAP-SW-01).")
-                }
+                do_throwing_release(mut sl[0u64], ev, arch, mat, traits, charge)
             }
         }
         release_state(move lease)
@@ -1459,8 +2019,32 @@ pub fn on_item_action() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite
             }
         },
         .Dynamite => {
-            send_msg(mut sl[0u64], pid, true, "Dynamite detonation requires upcoming Marrow core explosion support (GAP-SW-01/03).")
+            do_dynamite_throw(mut sl[0u64], ev)
             marrow.Core.cancel_event()
+        },
+        .Weapon { arch, .. } => {
+            if arch == ARCH_LONGBOW {
+                let inf: bool = item_ench_level(ev.item_hash, ev.meta_id, sl[0u64].cat.h_ench_infinity) > 0u32
+                if creative || inf || find_ammo_slot(sl[0u64].cat, pid, false).is_some() {
+                    let _ = marrow.WorldWrite.player_start_using_item(pid, ev.hand)
+                    marrow.Core.cancel_event()
+                }
+            } else if arch == ARCH_HEAVY_CROSSBOW {
+                let xm: CrossbowMeta = parse_crossbow_meta(read_custom_data_snbt(ev.item_hash, ev.meta_id))
+                if xm.charged || creative || find_ammo_slot(sl[0u64].cat, pid, true).is_some() {
+                    let _ = marrow.WorldWrite.player_start_using_item(pid, ev.hand)
+                    marrow.Core.cancel_event()
+                }
+            } else if archetype_spec(arch).wtype == WTYPE_THROWING {
+                let a: ArchetypeSpec = archetype_spec(arch)
+                let exp_lvl: u32 = item_ench_level(ev.item_hash, ev.meta_id, sl[0u64].cat.h_ench_expanse)
+                let max_a: i32 = compute_throwing_max_ammo(a.max_ammo, exp_lvl)
+                let tm: ThrowingMeta = parse_throwing_meta(read_custom_data_snbt(ev.item_hash, ev.meta_id), max_a)
+                if tm.ammo_used < max_a {
+                    let _ = marrow.WorldWrite.player_start_using_item(pid, ev.hand)
+                    marrow.Core.cancel_event()
+                }
+            }
         },
         _ => {},
     }
@@ -1480,6 +2064,11 @@ pub fn on_combat_damage() needs { marrow.Core, marrow.WorldRead, marrow.WorldWri
         return
     }
     if ci.attacker_id == 0u64 || ci.target_id == 0u64 { return }
+    if marrow.WorldRead.combat_damage_extra() is .Some(ex) {
+        if ex.direct_entity.bits != 0u64 && ex.direct_entity.bits != ci.attacker_id {
+            return
+        }
+    }
 
     let .Some(lease) = claim_state() else { return }
     let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
@@ -1551,7 +2140,13 @@ pub fn on_combat_damage() needs { marrow.Core, marrow.WorldRead, marrow.WorldWri
     let vic_no_feet: bool = marrow.stack_handle_is_empty(marrow.WorldRead.entity_item(vic_eid, marrow.ENTITY_ARMOR_FEET))
     let vic_armor: f32 = (marrow.WorldRead.entity_attr_value(vic_eid, sl[0u64].cat.h_attr_armor) ?? 0.0f64).to_f32()
     let vic_undead: bool = vic_type != 0u64 && marrow.Data.tag_has(sl[0u64].cat.h_tag_undead, resource.key_from_bits(vic_type))
-    let atk_riding: bool = match atk_vitals { .Some(v) => v.vehicle.bits != 0u64, .None => false }
+    let atk_riding: bool = match atk_vitals {
+        .Some(v) => v.vehicle.bits != 0u64,
+        .None => match marrow.WorldRead.entity_details(atk_eid) {
+            .Some(ed) => (ed.flags & marrow.ED_FLAG_IS_PASSENGER) != 0u32,
+            .None => false,
+        },
+    }
 
     let dmg: f32 = ci.damage_in
     let orig_dmg: f32 = ci.damage_in
@@ -1579,6 +2174,13 @@ pub fn on_combat_damage() needs { marrow.Core, marrow.WorldRead, marrow.WorldWri
         dmg = mr.damage
         trait_boosted = mr.boosted
 
+        if (traits & TRAIT_ARMOUR_PIERCING) != 0u64 {
+            let ap: f32 = sl[0u64].cfg.armor_pierce_pct / 100.0f32
+            let _ = marrow.WorldWrite.set_armor_pierce_out(ap)
+        }
+        if (traits & TRAIT_QUICK_STRIKE) != 0u64 && sl[0u64].pending_invuln.len() < 64u64 {
+            sl[0u64].pending_invuln.push((ci.target_id, sl[0u64].cfg.quick_strike_ticks))
+        }
         if (traits & TRAIT_NAUSEA) != 0u64 && vic_no_head {
             let _ = marrow.WorldWrite.player_effect(ci.target_id, sl[0u64].cat.h_eff_nausea, 200i32, 1u8, false, true)
         }
@@ -1630,7 +2232,9 @@ pub fn on_combat_damage() needs { marrow.Core, marrow.WorldRead, marrow.WorldWri
                     let d: i32 = std.f32.floor(ps.duration_ticks.to_f32() * sl[0u64].cfg.potion_oil_dur_mod).to_i32()
                     if d < 1i32 { 1i32 } else { d }
                 }
-                let _ = marrow.WorldWrite.player_effect(ci.target_id, prim.id_hash_full(ps.effect_id), dur, ps.amplifier, false, true)
+                let eflags: u8 = marrow.EFFECT_APPLY_SHOW_PARTICLES | marrow.EFFECT_APPLY_SHOW_ICON
+                    | (if ps.instant { marrow.EFFECT_APPLY_BYPASS_HURT_TIME } else { 0u8 })
+                let _ = marrow.WorldWrite.entity_effect_ex(ci.target_id, prim.id_hash_full(ps.effect_id), dur, ps.amplifier, eflags)
                 oil_boosted = true
             } else {
                 let matched: bool = oil_pred_matches(sl[0u64].cat, sp.pred, vic_type)
@@ -1729,11 +2333,53 @@ pub fn on_loot_modify() needs { marrow.Core, marrow.WorldWrite } {
     release_state(move lease)
 }
 
-/// Stateful custom crafting hook: `spartanweaponry:apply_oil` (1 `weapon_oil` + 1 oilable weapon -> oiled weapon + glass bottle).
+/// Stateful custom crafting and brewing hook:
+/// - `CRAFT_KIND_CRAFTING`: `spartanweaponry:apply_oil` (1 `weapon_oil` + 1 oilable weapon -> oiled weapon + glass bottle).
+/// - `CRAFT_KIND_BREWING`: `spartanweaponry:brew_oil` (all 20 chained `ModOilRecipes` mixes).
+/// - `CRAFT_KIND_BREW_TAKE`: fires `spartanweaponry:brew_oil` (`MCRT`) when extracting a brewed oil.
 pub fn on_craft_eval() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
     let .Some(inp) = marrow.WorldWrite.craft_input() else { return }
+    let ctx: marrow.EventContext = marrow.Core.event_context()
     let .Some(lease) = claim_state() else { return }
     let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+
+    if ctx.flags == marrow.CRAFT_KIND_BREW_TAKE {
+        if ctx.player_id != 0u32 && inp.slots.len() >= 1u64 {
+            let s0: marrow.StackHandle = inp.slots[0u64]
+            if !marrow.stack_handle_is_empty(s0) && s0.key.bits == sl[0u64].cat.h_weapon_oil {
+                let m0: u32 = stack_meta(s0)
+                let oil: OilState = parse_oil_state(read_custom_data_snbt(s0.key.bits, m0), sl[0u64].cfg)
+                if oil.oil_id != OIL_NONE {
+                    let _ = marrow.WorldWrite.trigger_criterion(ctx.player_id, sl[0u64].cat.h_brew_oil, s0.key.bits, m0, "")
+                }
+            }
+        }
+        release_state(move lease)
+        return
+    }
+
+    if ctx.flags == marrow.CRAFT_KIND_BREWING {
+        if inp.recipe_hash == sl[0u64].cat.h_brew_oil && !sl[0u64].cfg.disable_oil_recipes && inp.slots.len() >= 2u64 {
+            let base_s: marrow.StackHandle = inp.slots[0u64]
+            let rg_s: marrow.StackHandle = inp.slots[1u64]
+            if !marrow.stack_handle_is_empty(base_s) && !marrow.stack_handle_is_empty(rg_s)
+                && base_s.key.bits == sl[0u64].cat.h_weapon_oil
+            {
+                let cur: OilState = parse_oil_state(read_custom_data_snbt(base_s.key.bits, stack_meta(base_s)), sl[0u64].cfg)
+                if oil_brewing_output(cur.oil_id, rg_s.key.bits) is .Some(out_oil) {
+                    let patch: str = build_oil_bottle_patch_snbt(out_oil, 255u8)
+                    let nm: u32 = marrow.WorldWrite.component_intern_snbt(0u32, marrow.SNBT_ITEM_COMPONENTS, patch)
+                    if nm != META_INVALID {
+                        let rems: [marrow.StackHandle; 2] = [marrow.stack_handle_empty(); 2]
+                        let _ = marrow.WorldWrite.set_craft_output(make_handle(sl[0u64].cat.h_weapon_oil, 1u32, nm), rems)
+                    }
+                }
+            }
+        }
+        release_state(move lease)
+        return
+    }
+
     if inp.recipe_hash != sl[0u64].cat.h_recipe_apply_oil || sl[0u64].cfg.disable_oil_recipes {
         release_state(move lease)
         return
@@ -2077,6 +2723,445 @@ pub fn on_net_s2c() needs { marrow.Core, marrow.Net, marrow.Ui } {
                 sl[0u64].ui.use_full_ticks = full_ticks
                 sl[0u64].ui.use_offhand = offhand
             },
+        }
+    }
+    release_state(move lease)
+}
+
+priv fn explosion_flags(cat: Catalog, cfg: SwConfig, dim: i32) -> u32 needs { marrow.WorldRead } {
+    if cfg.disable_terrain_damage { return 0u32 }
+    let mg: bool = marrow.WorldRead.game_rule_bool(dim, cat.h_rule_mob_griefing) ?? true
+    if mg { marrow.EXPLODE_BLOCKS | marrow.EXPLODE_DROPS } else { 0u32 }
+}
+
+priv fn find_boomerang_idx(st: LiveState, proj_bits: u64) -> Option<u64> {
+    let i: u64 = 0u64
+    while i < st.boomerangs.len() {
+        if st.boomerangs[i].proj_bits == proj_bits { return .Some(i) }
+        i += 1u64
+    }
+    .None
+}
+
+priv fn remove_boomerang(mut st: LiveState, proj_bits: u64) {
+    if find_boomerang_idx(st, proj_bits) is .Some(idx) {
+        let last: u64 = st.boomerangs.len() - 1u64
+        if idx < last {
+            st.boomerangs[idx] = st.boomerangs[last]
+        }
+        try { let _ = st.boomerangs.pop()? } catch { std.NotFound { .. } => {} }
+    }
+}
+
+/// Custom projectile lifecycle hook (`MENB` v2): explosive arrows, dynamite fuse detonation,
+/// spectral bolt Glowing, throwing-weapon hit sounds / `Lucky Throw`, boomerang return arc /
+/// bounce / `Collectorang`, and exact-conservation `PROJ_EV_RETURNED` catch.
+pub fn on_projectile_event(ev: marrow.ProjectileEvent) needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite } {
+    let .Some(lease) = claim_state() else { return }
+    let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+    let zero: marrow.Vec3d = marrow.Vec3d { x: 0.0f64, y: 0.0f64, z: 0.0f64 }
+    let eth: u64 = ev.entity_type_hash
+
+    // 1. Dynamite fuse expired -> explode.
+    if eth == sl[0u64].cat.h_ent_dynamite {
+        if ev.kind == marrow.PROJ_EV_FUSE_EXPIRED {
+            let fl: u32 = explosion_flags(sl[0u64].cat, sl[0u64].cfg, ev.dim)
+            let by: ai.EntityId = if ev.owner.bits != 0u64 { ev.owner } else { ev.projectile }
+            let _ = marrow.WorldWrite.explode(ev.dim, ev.pos.x, ev.pos.y, ev.pos.z, sl[0u64].cfg.explosion_strength_dynamite, fl, by)
+        }
+        release_state(move lease)
+        return
+    }
+
+    // 2. Explosive arrow -> explode on entity or block impact and discard.
+    if eth == sl[0u64].cat.h_ent_explosive_arrow {
+        if ev.kind == marrow.PROJ_EV_HIT_ENTITY || ev.kind == marrow.PROJ_EV_HIT_BLOCK {
+            let fl: u32 = explosion_flags(sl[0u64].cat, sl[0u64].cfg, ev.dim)
+            let by: ai.EntityId = if ev.owner.bits != 0u64 { ev.owner } else { ev.projectile }
+            let _ = marrow.WorldWrite.explode(ev.dim, ev.pos.x, ev.pos.y, ev.pos.z, 2.0f32, fl, by)
+            let _ = marrow.WorldWrite.projectile_set_state(ev.projectile.bits, marrow.PROJ_STATE_DISCARD, marrow.PROJ_STATE_DISCARD, zero, 0u64)
+            marrow.Core.cancel_event()
+        }
+        release_state(move lease)
+        return
+    }
+
+    // 3. Spectral bolt -> apply Glowing (200 ticks, amp 0) on post-hurt.
+    if eth == sl[0u64].cat.h_ent_spectral_bolt {
+        if ev.kind == marrow.PROJ_EV_POST_HURT && ev.target.bits != 0u64 {
+            let _ = marrow.WorldWrite.player_effect(ev.target.bits, sl[0u64].cat.h_eff_glowing, 200i32, 0u8, false, true)
+        }
+        release_state(move lease)
+        return
+    }
+
+    let is_boom: bool = eth == sl[0u64].cat.h_ent_boomerang
+    let is_tw: bool = is_boom || eth == sl[0u64].cat.h_ent_throwing_knife
+        || eth == sl[0u64].cat.h_ent_tomahawk || eth == sl[0u64].cat.h_ent_javelin
+        || eth == sl[0u64].cat.h_ent_throwing_weapon
+    if !is_tw {
+        release_state(move lease)
+        return
+    }
+
+    // 4. Throwing weapon / boomerang events.
+    if ev.kind == marrow.PROJ_EV_HIT_ENTITY {
+        if ev.target.bits != 0u64 && ev.target.bits == ev.owner.bits {
+            marrow.Core.cancel_event()
+            release_state(move lease)
+            return
+        }
+        let snd: u64 = if is_boom { sl[0u64].cat.h_snd_boom_hit_mob }
+            else if eth == sl[0u64].cat.h_ent_throwing_knife { sl[0u64].cat.h_snd_knife_hit_mob }
+            else if eth == sl[0u64].cat.h_ent_tomahawk { sl[0u64].cat.h_snd_toma_hit_mob }
+            else if eth == sl[0u64].cat.h_ent_javelin { sl[0u64].cat.h_snd_jav_hit_mob }
+            else { sl[0u64].cat.h_snd_tw_hit_mob }
+        marrow.WorldWrite.play_sound(snd, 0u64, ev.dim, ev.pos, 1.0f32, 1.0f32, 0u16)
+
+        // `Lucky Throw`: grant temporary looting bonus on the thrower across the death/loot tick.
+        let luck: u32 = item_ench_level(ev.item_hash, ev.item_meta_id, sl[0u64].cat.h_ench_lucky_throw)
+        if luck > 0u32 && ev.owner.bits != 0u64 {
+            let lb: i16 = if luck > 10u32 { 10i16 } else { luck.to_i16() }
+            let _ = marrow.WorldWrite.entity_set_traits(ev.owner, 0u32, 0u32, 0i16, lb)
+            if sl[0u64].lucky_leases.len() < 64u64 {
+                sl[0u64].lucky_leases.push(LuckyLease { owner: ev.owner, expire_tick: sl[0u64].server_tick + 2u64 })
+            }
+        }
+        // Thrown dagger `Knockback` enchantment.
+        if eth == sl[0u64].cat.h_ent_throwing_weapon && ev.target.bits != 0u64 {
+            let kb: u32 = item_ench_level(ev.item_hash, ev.item_meta_id, sl[0u64].cat.h_ench_knockback)
+            if kb > 0u32 {
+                if marrow.WorldRead.entity_get(ev.target) is .Some(ti) {
+                    let _ = marrow.WorldWrite.entity_knockback(ev.target, kb.to_f32() * 0.5f32, ev.pos.x - ti.pos.x, ev.pos.z - ti.pos.z)
+                }
+            }
+        }
+        if is_boom {
+            let _ = marrow.WorldWrite.projectile_set_state(
+                ev.projectile.bits,
+                marrow.PROJ_STATE_RETURNING | marrow.PROJ_STATE_NO_PHYSICS,
+                marrow.PROJ_STATE_RETURNING | marrow.PROJ_STATE_NO_PHYSICS,
+                zero, 0u64,
+            )
+            if find_boomerang_idx(sl[0u64], ev.projectile.bits) is .Some(bi) {
+                sl[0u64].boomerangs[bi].returning = true
+            }
+        }
+    } else if ev.kind == marrow.PROJ_EV_HIT_BLOCK && is_boom {
+        marrow.WorldWrite.play_sound(sl[0u64].cat.h_snd_boom_bounce, 0u64, ev.dim, ev.pos, 1.0f32, 1.0f32, 0u16)
+        let _ = marrow.WorldWrite.projectile_set_state(
+            ev.projectile.bits,
+            marrow.PROJ_STATE_BOUNCE | marrow.PROJ_STATE_RETURNING,
+            marrow.PROJ_STATE_BOUNCE | marrow.PROJ_STATE_RETURNING,
+            zero, 0u64,
+        )
+        if find_boomerang_idx(sl[0u64], ev.projectile.bits) is .Some(bi) {
+            sl[0u64].boomerangs[bi].returning = true
+        }
+    } else if ev.kind == marrow.PROJ_EV_TICK && is_boom {
+        let in_ground: bool = (ev.flags & marrow.PROJ_EV_FLAG_IN_GROUND) != 0u32
+        let in_water: bool = (ev.flags & marrow.PROJ_EV_FLAG_IN_WATER) != 0u32
+        let returning: bool = (ev.flags & marrow.PROJ_EV_FLAG_RETURNING) != 0u32
+        if !in_ground {
+            let max_d: f64 = 5.0f64
+            let hydro: bool = false
+            let caught: u8 = 0u8
+            let bidx_opt: Option<u64> = find_boomerang_idx(sl[0u64], ev.projectile.bits)
+            if bidx_opt is .Some(bi) {
+                sl[0u64].boomerangs[bi].last_tick = sl[0u64].server_tick
+                max_d = sl[0u64].boomerangs[bi].max_dist
+                hydro = sl[0u64].boomerangs[bi].hydro
+                caught = sl[0u64].boomerangs[bi].caught
+            } else {
+                hydro = item_ench_level(ev.item_hash, ev.item_meta_id, sl[0u64].cat.h_ench_hydrodynamic) > 0u32
+            }
+
+            if (ev.age_ticks % 5u32) == 0u32 {
+                marrow.WorldWrite.play_sound(sl[0u64].cat.h_snd_boom_fly, 0u64, ev.dim, ev.pos, 1.0f32, 0.5f32, 0u16)
+            }
+            if in_water && !hydro {
+                let _ = marrow.WorldWrite.projectile_set_state(ev.projectile.bits, marrow.PROJ_STATE_NO_GRAVITY, 0u32, zero, 0u64)
+            }
+            if !returning && ev.owner.bits != 0u64 {
+                let opid: u32 = (ev.owner.bits & 0xFFFF_FFFFu64).to_u32()
+                let opos: marrow.Vec3d = match marrow.WorldRead.player_pose(opid) {
+                    .Some((p, _, _)) => marrow.Vec3d { x: p.x, y: p.y + 1.4f64, z: p.z },
+                    .None => match marrow.WorldRead.entity_get(ev.owner) { .Some(ei) => ei.pos, .None => ev.pos },
+                }
+                let dx: f64 = ev.pos.x - opos.x
+                let dy: f64 = ev.pos.y - opos.y
+                let dz: f64 = ev.pos.z - opos.z
+                if dx * dx + dy * dy + dz * dz > max_d * max_d || ev.age_ticks > 60u32 {
+                    let _ = marrow.WorldWrite.projectile_set_state(
+                        ev.projectile.bits,
+                        marrow.PROJ_STATE_RETURNING | marrow.PROJ_STATE_NO_PHYSICS,
+                        marrow.PROJ_STATE_RETURNING | marrow.PROJ_STATE_NO_PHYSICS,
+                        zero, 0u64,
+                    )
+                    if bidx_opt is .Some(bi) {
+                        sl[0u64].boomerangs[bi].returning = true
+                    }
+                }
+            }
+
+            // `Collectorang`: pick up nearby `ItemEntity` drops as passengers (ejected on return).
+            let col_lvl: u32 = item_ench_level(ev.item_hash, ev.item_meta_id, sl[0u64].cat.h_ench_collectorang)
+            let cap: u8 = if col_lvl > 4u32 { 4u8 } else { col_lvl.to_u8() }
+            if caught < cap {
+                let mn: marrow.Vec3d = marrow.Vec3d { x: ev.pos.x - 1.25f64, y: ev.pos.y - 1.25f64, z: ev.pos.z - 1.25f64 }
+                let mx: marrow.Vec3d = marrow.Vec3d { x: ev.pos.x + 1.25f64, y: ev.pos.y + 1.25f64, z: ev.pos.z + 1.25f64 }
+                let hits: [ai.EntityId; 16] = [ai.ENTITY_NULL; 16]
+                let hn: u32 = marrow.WorldRead.entity_query_box(ev.dim, mn, mx, mut hits)
+                let hi: u64 = 0u64
+                while hi < hn.to_u64() && hi < 16u64 && caught < cap {
+                    let cid: ai.EntityId = hits[hi]
+                    if marrow.WorldRead.entity_get(cid) is .Some(ci_e) {
+                        if ci_e.type_hash == sl[0u64].cat.h_ent_item {
+                            let dup: bool = match bidx_opt {
+                                .Some(bi) => {
+                                    let c: [u64; 4] = sl[0u64].boomerangs[bi].carried
+                                    c[0u64] == cid.bits || c[1u64] == cid.bits || c[2u64] == cid.bits || c[3u64] == cid.bits
+                                },
+                                .None => false,
+                            }
+                            if !dup {
+                                if marrow.WorldWrite.projectile_set_state(ev.projectile.bits, marrow.PROJ_STATE_CARRY_ENTITY, 0u32, zero, cid.bits) {
+                                    if bidx_opt is .Some(bi) {
+                                        sl[0u64].boomerangs[bi].carried[caught.to_u64()] = cid.bits
+                                        sl[0u64].boomerangs[bi].caught = caught + 1u8
+                                    }
+                                    caught += 1u8
+                                }
+                            }
+                        }
+                    }
+                    hi += 1u64
+                }
+            }
+        }
+    } else if ev.kind == marrow.PROJ_EV_RETURNED {
+        if is_boom {
+            remove_boomerang(mut sl[0u64], ev.projectile.bits)
+        }
+        let opid: u32 = (ev.owner.bits & 0xFFFF_FFFFu64).to_u32()
+        if opid != 0u32 {
+            if marrow.WorldRead.player_vitals(opid) is .Some(pv) {
+                let loy: u32 = item_ench_level(ev.item_hash, ev.item_meta_id, sl[0u64].cat.h_ench_loyalty)
+                if loy > 0u32 {
+                    marrow.WorldWrite.play_sound(sl[0u64].cat.h_snd_loyalty_return, 0u64, ev.dim, ev.pos, 1.0f32, 1.0f32, 0u16)
+                }
+                if pv.game_mode == marrow.GAME_MODE_CREATIVE {
+                    let _ = marrow.WorldWrite.projectile_set_state(ev.projectile.bits, marrow.PROJ_STATE_DISCARD, marrow.PROJ_STATE_DISCARD, zero, 0u64)
+                } else if merge_throwing_into_player(sl[0u64].cat, opid, ev.item_hash, ev.item_meta_id) {
+                    marrow.WorldWrite.play_sound(sl[0u64].cat.h_snd_item_pickup, 0u64, ev.dim, ev.pos, 0.2f32, 1.0f32, 0u16)
+                    let _ = marrow.WorldWrite.projectile_set_state(ev.projectile.bits, marrow.PROJ_STATE_DISCARD, marrow.PROJ_STATE_DISCARD, zero, 0u64)
+                } else {
+                    // Place into an empty inventory slot (or drop cleanly at feet) and discard projectile.
+                    give_or_drop(opid, ev.item_hash, 1u32, ev.item_meta_id, 1u32)
+                    marrow.WorldWrite.play_sound(sl[0u64].cat.h_snd_item_pickup, 0u64, ev.dim, ev.pos, 0.2f32, 1.0f32, 0u16)
+                    let _ = marrow.WorldWrite.projectile_set_state(ev.projectile.bits, marrow.PROJ_STATE_DISCARD, marrow.PROJ_STATE_DISCARD, zero, 0u64)
+                }
+            }
+        }
+    }
+
+    release_state(move lease)
+}
+
+priv fn try_collect_into_quiver_loc(
+    mut st: LiveState,
+    pid: u32,
+    loc: QuiverLoc,
+    qh: u64,
+    qmeta: u32,
+    cap: u8,
+    rem: QStack,
+) -> QStack needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Net } {
+    if qstack_is_empty(rem) { return rem }
+    let qm: QuiverMeta = parse_quiver_meta(read_custom_data_snbt(qh, qmeta), cap)
+    if !qm.ammo_collect { return rem }
+    let slots: [QStack; 12] = read_quiver_slots(qmeta, cap)
+    let before: u32 = rem.count
+    let left: QStack = quiver_insert_ammo(mut slots, cap, qm.priority_slot, rem)
+    if left.count < before {
+        let nm: u32 = write_quiver_meta_id(qmeta, slots, cap, qm)
+        if write_quiver_at_loc(pid, loc, qh, nm) {
+            if find_session_idx(st, pid) is .Some(sidx) {
+                if st.sessions[sidx].loc == loc {
+                    st.sessions[sidx].menu.quiver = slots
+                    send_quiver_sync(st, sidx, false)
+                }
+            }
+            return left
+        }
+    }
+    rem
+}
+
+/// Server-side item and arrow pickup hook:
+/// 1. Merges picked-up throwing weapons back into their UUID-matching stack.
+/// 2. Auto-collects arrows and bolts into quivers with `Ammo Collect` enabled (including `accessories` back slot).
+pub fn on_item_pickup(ev: marrow.ItemPickupEvent) needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Data, marrow.Net } {
+    if ev.player_id == 0u32 || ev.item_hash == 0u64 || ev.count == 0u32 { return }
+    let .Some(lease) = claim_state() else { return }
+    let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+    let pid: u32 = ev.player_id
+
+    // 1. Throwing-weapon UUID merge.
+    if catalog_lookup(sl[0u64].cat, ev.item_hash) is .Some(.Weapon { arch, .. }) {
+        if archetype_spec(arch).wtype == WTYPE_THROWING && ev.count == 1u32 {
+            if merge_throwing_into_player(sl[0u64].cat, pid, ev.item_hash, ev.meta_id) {
+                let _ = marrow.WorldWrite.item_pickup_set_consumed(1u32)
+            }
+        }
+        release_state(move lease)
+        return
+    }
+
+    // 2. Quiver `AmmoCollect` for arrows and bolts.
+    let is_arrow: bool = is_ammo_for_quiver(sl[0u64].cat, ev.item_hash, false)
+    let is_bolt: bool = !is_arrow && is_ammo_for_quiver(sl[0u64].cat, ev.item_hash, true)
+    if !is_arrow && !is_bolt {
+        release_state(move lease)
+        return
+    }
+    let want_kind: u8 = if is_bolt { 2u8 } else { 1u8 }
+    let rem: QStack = QStack {
+        item_hash: ev.item_hash, meta_id: ev.meta_id, count: ev.count,
+        max_stack: 64u16, damage: 0u32, max_damage: 0u32,
+    }
+
+    // Check optional `accessories` back slot first.
+    if marrow.WorldRead.player_uuid(pid) is .Some((uhi, ulo)) {
+        if acc_find_quiver(sl[0u64].cat, uhi, ulo, want_kind) is .Some(ae) {
+            if catalog_lookup(sl[0u64].cat, ae.item_hash) is .Some(.Quiver { slots, .. }) {
+                let loc: QuiverLoc = .Accessory { slot_hash: ae.slot_hash, index: ae.index }
+                rem = try_collect_into_quiver_loc(mut sl[0u64], pid, loc, ae.item_hash, ae.meta_id, slots, rem)
+            }
+        }
+    }
+    // Then scan hotbar & main inventory (0..36).
+    let s: u16 = 0u16
+    while s < 36u16 && !qstack_is_empty(rem) {
+        let sh: marrow.StackHandle = marrow.WorldRead.player_slot_get(pid, s)
+        if !marrow.stack_handle_is_empty(sh) {
+            if catalog_lookup(sl[0u64].cat, sh.key.bits) is .Some(.Quiver { slots, is_bolt: qb, .. }) {
+                if qb == is_bolt {
+                    rem = try_collect_into_quiver_loc(mut sl[0u64], pid, .PlayerSlot { slot: s }, sh.key.bits, stack_meta(sh), slots, rem)
+                }
+            }
+        }
+        s += 1u16
+    }
+
+    let consumed: u32 = if rem.count >= ev.count { 0u32 } else { ev.count - rem.count }
+    if consumed > 0u32 {
+        let _ = marrow.WorldWrite.item_pickup_set_consumed(consumed)
+    }
+    release_state(move lease)
+}
+
+/// Server-side anvil evaluation hook: combines two matching throwing weapons (ammo + durability + XP cost).
+pub fn on_anvil_eval(ev: marrow.AnvilEvalEvent) needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite } {
+    if marrow.stack_handle_is_empty(ev.left) || marrow.stack_handle_is_empty(ev.right) { return }
+    if ev.left.key.bits != ev.right.key.bits { return }
+    let .Some(lease) = claim_state() else { return }
+    let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+    let ih: u64 = ev.left.key.bits
+    let .Some(.Weapon { arch, mat, .. }) = catalog_lookup(sl[0u64].cat, ih) else {
+        release_state(move lease)
+        return
+    }
+    let a: ArchetypeSpec = archetype_spec(arch)
+    if a.wtype != WTYPE_THROWING {
+        release_state(move lease)
+        return
+    }
+    let lm: u32 = stack_meta(ev.left)
+    let rm: u32 = stack_meta(ev.right)
+    let exp_lvl: u32 = item_ench_level(ih, lm, sl[0u64].cat.h_ench_expanse)
+    let max_a: i32 = compute_throwing_max_ammo(a.max_ammo, exp_lvl)
+    let ltm: ThrowingMeta = parse_throwing_meta(read_custom_data_snbt(ih, lm), max_a)
+    let rtm: ThrowingMeta = parse_throwing_meta(read_custom_data_snbt(ih, rm), max_a)
+    let qdur: u32 = material_spec(mat).durability / 4u32
+    let def_max_d: i32 = if qdur < 1u32 { 1i32 } else { qdur.to_i32() }
+    let (ld, max_d): (i32, i32) = match marrow.WorldRead.item_details_for(ih, lm) {
+        .Some(d) => (d.damage.to_i32(), if d.max_damage > 0u32 { d.max_damage.to_i32() } else { def_max_d }),
+        .None => (0i32, def_max_d),
+    }
+    let rd: i32 = match marrow.WorldRead.item_details_for(ih, rm) {
+        .Some(d) => d.damage.to_i32(),
+        .None => 0i32,
+    }
+    let z: marrow.ItemEnchantment = marrow.ItemEnchantment { hash: 0u64, level: 0u32 }
+    let ebuf: [marrow.ItemEnchantment; 16] = [z; 16]
+    let en: u32 = marrow.WorldRead.item_enchantments_for(ih, lm, mut ebuf)
+    let esum: i32 = 0i32
+    let ei: u64 = 0u64
+    while ei < en.to_u64() && ei < 16u64 {
+        esum += ebuf[ei].level.to_i32()
+        ei += 1u64
+    }
+    if compute_anvil_throwing_merge(ltm.original, ltm.ammo_used, ld, rtm.ammo_used, rd, max_a, max_d, esum) is .Some(mg) {
+        let ntm: ThrowingMeta = ltm
+        ntm.ammo_used = mg.ammo_used
+        let patch: str = build_throwing_patch_snbt(ntm, max_a, mg.damage)
+        let nm: u32 = marrow.WorldWrite.component_intern_snbt(lm, marrow.SNBT_ITEM_COMPONENTS, patch)
+        if nm != META_INVALID {
+            let ren: str = marrow.anvil_eval_rename(ev)
+            let cost: i32 = mg.xp_cost
+            if !ren.is_empty() {
+                let esc: str = snbt_escape_plain(ren)
+                let np: str = "{\"minecraft:custom_name\":\"$esc\"}"
+                let nm2: u32 = marrow.WorldWrite.component_intern_snbt(nm, marrow.SNBT_ITEM_COMPONENTS, np)
+                if nm2 != META_INVALID {
+                    nm = nm2
+                    cost += 1i32
+                }
+            }
+            let _ = marrow.WorldWrite.anvil_set_result(make_handle(ih, 1u32, nm), cost, 1i32)
+        }
+    }
+    release_state(move lease)
+}
+
+/// Entity spawn hook (`SPAWN_KIND_FINALIZE`): equips zombies, skeletons, wither skeletons,
+/// piglins, and piglin brutes with Spartan Weaponry weapons matching upstream `Defaults.java`
+/// (`5%` normal, `25%` hard).
+pub fn on_entity_spawn() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite } {
+    let .Some(ev) = marrow.WorldRead.entity_spawn_event() else { return }
+    if ev.kind != marrow.SPAWN_KIND_FINALIZE || ev.player_id == 0u32 { return }
+    let .Some(lease) = claim_state() else { return }
+    let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+    let th: u64 = ev.entity_type_hash
+    let is_hard: bool = (ev.flags & marrow.SPAWN_FLAG_HARD) != 0u8
+    let is_baby: bool = (ev.flags & marrow.SPAWN_FLAG_BABY) != 0u8
+    let eid: ai.EntityId = entity_id_of_u32(ev.player_id)
+
+    let pool: i32 = if th == sl[0u64].cat.h_mob_zombie || th == sl[0u64].cat.h_mob_husk || th == sl[0u64].cat.h_mob_zombie_villager {
+        0i32
+    } else if th == sl[0u64].cat.h_mob_skeleton || th == sl[0u64].cat.h_mob_stray || th == sl[0u64].cat.h_mob_bogged {
+        1i32
+    } else if th == sl[0u64].cat.h_mob_wither_skeleton {
+        let cur: marrow.StackHandle = marrow.WorldRead.entity_item(eid, marrow.ENTITY_HAND_MAIN)
+        if !marrow.stack_handle_is_empty(cur) && cur.key.bits == sl[0u64].cat.h_mc_stone_sword { 2i32 } else { -1i32 }
+    } else if th == sl[0u64].cat.h_mob_piglin {
+        if is_baby { -1i32 } else {
+            let cur: marrow.StackHandle = marrow.WorldRead.entity_item(eid, marrow.ENTITY_HAND_MAIN)
+            if !marrow.stack_handle_is_empty(cur) && cur.key.bits == sl[0u64].cat.h_mc_golden_sword { 3i32 } else { -1i32 }
+        }
+    } else if th == sl[0u64].cat.h_mob_piglin_brute {
+        4i32
+    } else {
+        -1i32
+    }
+
+    if pool >= 0i32 {
+        let chance: f32 = if is_hard { 0.25f32 } else { 0.05f32 }
+        let r: f32 = rng_next_f32(mut sl[0u64].rng)
+        if r < chance {
+            let pick: u64 = pick_spawn_weapon_hash(pool.to_u8(), rng_next_u64(mut sl[0u64].rng))
+            let _ = marrow.WorldWrite.entity_equip_set(eid, marrow.ENTITY_HAND_MAIN, pick, 0u32, 1u32)
         }
     }
     release_state(move lease)

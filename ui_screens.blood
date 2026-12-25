@@ -110,6 +110,10 @@ pub struct ClientUiState {
     pub last_worn_hash: u64
     /// Last attached 3D wearable quiver `meta_id`.
     pub last_worn_meta: u32
+    /// Last `HUD_SUPPRESS_*` bitmask sent via `Ui.set_hud_suppress`.
+    pub last_hud_suppress: u32
+    /// True once `Ui.creative_tab_set_stacks` populated oil and tipped-ammo variants.
+    pub creative_tabs_done: bool
     /// Outgoing C2S packets queued during rendering.
     pub outbox: Vec<C2sPacket>
 }
@@ -134,6 +138,8 @@ pub fn client_ui_new() -> ClientUiState {
         use_offhand: false
         last_worn_hash: 0u64
         last_worn_meta: 0u32
+        last_hud_suppress: 0u32
+        creative_tabs_done: false
         outbox: Vec.new<C2sPacket>()
     }
 }
@@ -154,6 +160,8 @@ pub fn client_ui_clear(mut ui: ClientUiState) {
     ui.use_full_ticks = 0u16
     ui.last_worn_hash = 0u64
     ui.last_worn_meta = 0u32
+    ui.last_hud_suppress = 0u32
+    ui.creative_tabs_done = false
     ui.outbox.clear()
 }
 
@@ -543,17 +551,18 @@ priv fn count_quiver_container_ammo(meta_id: u32, cap: u8) -> u32 needs { marrow
     total
 }
 
-/// Renders `HudQuiverAmmo`, `HudOilUses`, and `HudLoadState` when in-game with no GUI open.
+/// Renders `HudQuiverAmmo`, `HudOilUses`, `HudLoadState`, and custom crosshairs when in-game with no GUI open.
+/// Returns the desired `HUD_SUPPRESS_*` bitmask (e.g. `HUD_SUPPRESS_CROSSHAIR`).
 pub fn render_ingame_hud(
     ui: ClientUiState,
     cat: Catalog,
     cfg: SwConfig,
     cache: ItemIdCache,
     local_pid: u32,
-) needs { marrow.Core, marrow.Ui, marrow.WorldRead } {
-    if local_pid == 0u32 { return }
+) -> u32 needs { marrow.Core, marrow.Ui, marrow.WorldRead } {
+    if local_pid == 0u32 { return 0u32 }
     let (vp_wf, vp_hf): (f32, f32) = marrow.Ui.viewport()
-    if !(vp_wf > 0.0f32) || !(vp_hf > 0.0f32) { return }
+    if !(vp_wf > 0.0f32) || !(vp_hf > 0.0f32) { return 0u32 }
     let vp_w: i32 = std.f32.floor(vp_wf).to_i32()
     let vp_h: i32 = std.f32.floor(vp_hf).to_i32()
 
@@ -639,26 +648,249 @@ pub fn render_ingame_hud(
         }
     }
 
-    // 3. HudLoadState (heavy crossbow hotbar/offhand load-progress highlight).
+    // 3. HudLoadState (heavy crossbow hotbar/offhand load-progress highlight, smoothed via `local_player_use_state`).
+    let us: marrow.PlayerUseState = marrow.WorldRead.local_player_use_state(0.0f32)
     let off_hash: u64 = if marrow.stack_handle_is_empty(off_h) { 0u64 } else { off_h.key.bits }
     let off_meta: u32 = (off_h.aux_val & 0xFFFF_FFFFu64).to_u32()
     let main_is_xb: bool = catalog_ranged_ammo_kind(cat, main_hash) == 2u8
     let off_is_xb: bool = !main_is_xb && catalog_ranged_ammo_kind(cat, off_hash) == 2u8
+    let want_suppress: u32 = 0u32
     if main_is_xb || off_is_xb {
         let xh: u64 = if main_is_xb { main_hash } else { off_hash }
         let xm_id: u32 = if main_is_xb { main_meta } else { off_meta }
         let xm: CrossbowMeta = parse_crossbow_meta(read_custom_data_snbt(xh, xm_id))
+        let xtraits: u64 = match catalog_lookup(cat, xh) { .Some(.Weapon { traits, .. }) => traits, _ => 0u64 }
         let pos_x: i32 = if off_is_xb { vp_w / 2i32 - 117i32 } else { vp_w / 2i32 - 88i32 + sel_slot.to_i32() * 20i32 }
         if xm.charged {
             ui_fill(marrow.rect(pos_x.to_f32(), (vp_h - 19i32).to_f32(), 16.0f32, 16.0f32), UI_LOAD_DONE)
-        } else if ui.use_item_hash == xh && ui.use_full_ticks > 0u16 && ui.use_ticks > 0u16 {
-            let p0: f32 = ui.use_ticks.to_f32() / ui.use_full_ticks.to_f32()
-            let prog: f32 = if p0 > 1.0f32 { 1.0f32 } else { p0 }
-            let fh: i32 = std.f32.floor(16.0f32 * prog).to_i32()
-            let col: u32 = if prog >= 1.0f32 { UI_LOAD_READY } else { UI_LOAD_ORANGE }
-            if fh > 0i32 {
-                ui_fill(marrow.rect(pos_x.to_f32(), (vp_h - 3i32 - fh).to_f32(), 16.0f32, fh.to_f32()), col)
+        } else {
+            let qc: u32 = client_ench_level(xh, xm_id, cat.h_ench_quick_charge)
+            let full_i: i32 = compute_crossbow_load_ticks(xtraits, qc)
+            let used_f: f32 = if us.is_using && us.item_hash == xh && us.ticks_using > 0.0f32 {
+                us.ticks_using
+            } else if ui.use_item_hash == xh && ui.use_ticks > 0u16 {
+                ui.use_ticks.to_f32()
+            } else {
+                0.0f32
+            }
+            if used_f > 0.0f32 && full_i > 0i32 {
+                let p0: f32 = used_f / full_i.to_f32()
+                let prog: f32 = if p0 > 1.0f32 { 1.0f32 } else { p0 }
+                let fh: i32 = std.f32.floor(16.0f32 * prog).to_i32()
+                let col: u32 = if prog >= 1.0f32 { UI_LOAD_READY } else { UI_LOAD_ORANGE }
+                if fh > 0i32 {
+                    ui_fill(marrow.rect(pos_x.to_f32(), (vp_h - 3i32 - fh).to_f32(), 16.0f32, fh.to_f32()), col)
+                }
             }
         }
+
+        // 4a. HudCrosshairHeavyCrossbow (converging 4-tick reticle + 3x3 center pip).
+        if !cfg.disable_new_crosshairs_crossbow {
+            want_suppress = marrow.HUD_SUPPRESS_CROSSHAIR
+            let max_off: f32 = std.f32.floor((vp_h / 2i32).to_f32() * 0.2f32)
+            let off_px: i32 = if xm.charged && us.is_using && us.item_hash == xh {
+                let ss: u32 = client_ench_level(xh, xm_id, cat.h_ench_sharpshooter)
+                let aim_t: i32 = compute_crossbow_aim_ticks(xtraits, ss)
+                let pct: f32 = if aim_t <= 0i32 { 1.0f32 } else {
+                    let r: f32 = us.ticks_using / aim_t.to_f32()
+                    if r < 0.0f32 { 0.0f32 } else if r > 1.0f32 { 1.0f32 } else { r }
+                }
+                std.f32.floor(max_off * (1.0f32 - pct)).to_i32()
+            } else {
+                max_off.to_i32()
+            }
+            let cx: i32 = vp_w / 2i32
+            let cy: i32 = vp_h / 2i32
+            let col: u32 = if xm.charged && off_px <= 1i32 { 0x60FF_90FFu32 } else { UI_WHITE }
+            // Center 3x3 outlined pip (1px inner dot)
+            ui_fill(marrow.rect((cx - 1i32).to_f32(), (cy - 1i32).to_f32(), 3.0f32, 3.0f32), 0x0000_00B0u32)
+            ui_fill(marrow.rect(cx.to_f32(), cy.to_f32(), 1.0f32, 1.0f32), col)
+            // Top / bottom / left / right ticks (1x5 white with 1px dark contrast backing)
+            draw_cross_tick(cx, cy - 6i32 - off_px, 1i32, 5i32, col)
+            draw_cross_tick(cx, cy + 2i32 + off_px, 1i32, 5i32, col)
+            draw_cross_tick(cx - 6i32 - off_px, cy, 5i32, 1i32, col)
+            draw_cross_tick(cx + 2i32 + off_px, cy, 5i32, 1i32, col)
+        }
+    } else if !cfg.disable_new_crosshairs_throwing {
+        // 4b. HudCrosshairThrowingWeapon (converging double-chevron + centered `ammo/max` readout).
+        let (th_hash, th_meta, th_arch, th_traits): (u64, u32, u8, u64) = match catalog_lookup(cat, main_hash) {
+            .Some(.Weapon { arch, traits, .. }) => if archetype_spec(arch).wtype == WTYPE_THROWING {
+                (main_hash, main_meta, arch, traits)
+            } else { (0u64, 0u32, 0u8, 0u64) },
+            _ => (0u64, 0u32, 0u8, 0u64),
+        }
+        if th_hash != 0u64 {
+            want_suppress = marrow.HUD_SUPPRESS_CROSSHAIR
+            let a: ArchetypeSpec = archetype_spec(th_arch)
+            let sc: u32 = client_ench_level(th_hash, th_meta, cat.h_ench_supercharge)
+            let max_ch: i32 = compute_throwing_charge_ticks(a.charge_ticks, th_traits, sc)
+            let pct: f32 = if us.is_using && us.item_hash == th_hash && max_ch > 0i32 {
+                let r: f32 = us.ticks_using / max_ch.to_f32()
+                if r < 0.0f32 { 0.0f32 } else if r > 1.0f32 { 1.0f32 } else { r }
+            } else { 0.0f32 }
+            let off_px: i32 = std.f32.floor(10.0f32 * (1.0f32 - pct)).to_i32()
+            let cx: i32 = vp_w / 2i32
+            let cy: i32 = vp_h / 2i32
+            let col: u32 = if pct >= 1.0f32 { 0x60FF_90FFu32 } else { UI_WHITE }
+            draw_chevron_down(cx, cy, col)
+            draw_chevron_down(cx, cy - 3i32 - off_px, col)
+
+            let exp_lvl: u32 = client_ench_level(th_hash, th_meta, cat.h_ench_expanse)
+            let max_a: i32 = compute_throwing_max_ammo(a.max_ammo, exp_lvl)
+            let tm: ThrowingMeta = parse_throwing_meta(read_custom_data_snbt(th_hash, th_meta), max_a)
+            let rem: i32 = if tm.ammo_used >= max_a { 0i32 } else { max_a - tm.ammo_used }
+            let txt: str = "$rem/$max_a"
+            let tw: i32 = std.f32.floor(marrow.Ui.measure_text(txt, 0u8, 1.0f32, 0u8) + 0.5f32).to_i32()
+            let tcol: u32 = if rem == 0i32 { 0xFF55_55FFu32 } else { UI_WHITE }
+            kit_vanilla.mc_label_styled_sdk("sw.hud.twammo", txt, (cx - tw / 2i32).to_f32(), (cy + 14i32).to_f32(), 1.0f32, tcol, true)
+        }
     }
+    want_suppress
+}
+
+priv fn client_ench_level(item_hash: u64, meta_id: u32, ench_hash: u64) -> u32 needs { marrow.WorldRead } {
+    if item_hash == 0u64 || meta_id == 0u32 || meta_id == META_INVALID { return 0u32 }
+    let empty_e: marrow.ItemEnchantment = marrow.ItemEnchantment { hash: 0u64, level: 0u32 }
+    let buf: [marrow.ItemEnchantment; 16] = [empty_e; 16]
+    let n: u32 = marrow.WorldRead.item_enchantments_for(item_hash, meta_id, mut buf)
+    let i: u64 = 0u64
+    while i < n.to_u64() && i < 16u64 {
+        if buf[i].hash == ench_hash { return buf[i].level }
+        i += 1u64
+    }
+    0u32
+}
+
+priv fn draw_cross_tick(x: i32, y: i32, w: i32, h: i32, col: u32) needs { marrow.Ui } {
+    ui_fill(marrow.rect((x - 1i32).to_f32(), (y - 1i32).to_f32(), (w + 2i32).to_f32(), (h + 2i32).to_f32()), 0x0000_0098u32)
+    ui_fill(marrow.rect(x.to_f32(), y.to_f32(), w.to_f32(), h.to_f32()), col)
+}
+
+priv fn draw_chevron_down(cx: i32, cy: i32, col: u32) needs { marrow.Ui } {
+    // Crisp 9x5 pixel-art downward V chevron (matching `textures/gui/crosshairs.png`).
+    let s: i32 = 0i32
+    while s <= 3i32 {
+        let py: i32 = cy - s
+        ui_fill(marrow.rect((cx - s - 1i32).to_f32(), (py - 1i32).to_f32(), 3.0f32, 3.0f32), 0x0000_0088u32)
+        if s > 0i32 {
+            ui_fill(marrow.rect((cx + s - 1i32).to_f32(), (py - 1i32).to_f32(), 3.0f32, 3.0f32), 0x0000_0088u32)
+        }
+        s += 1i32
+    }
+    let k: i32 = 0i32
+    while k <= 3i32 {
+        let py: i32 = cy - k
+        ui_fill(marrow.rect((cx - k).to_f32(), py.to_f32(), 1.0f32, 1.0f32), col)
+        if k > 0i32 {
+            ui_fill(marrow.rect((cx + k).to_f32(), py.to_f32(), 1.0f32, 1.0f32), col)
+        }
+        k += 1i32
+    }
+}
+
+/// Populates component-bearing `CreativeModeTab` variants on the client:
+/// - `spartanweaponry:basic` (append): all 17 built-in weapon oils + all harmful potion oils from `WorldRead.potion_list`.
+/// - `spartanweaponry:arrows_bolts` (replace): 11 untipped arrows/bolts + 9 tipped types x every effect-bearing potion.
+pub fn populate_creative_tab_variants(cat: Catalog) -> bool needs { marrow.Ui, marrow.WorldRead } {
+    // 1. Gather all registered potions (up to 256 in 2 batches of 128).
+    let pot_ids: Vec<str> = Vec.new<str>()
+    let pot_harmful: Vec<bool> = Vec.new<bool>()
+    let pot_rgb: Vec<u32> = Vec.new<u32>()
+    let buf: [marrow.PotionInfo; 128] = [marrow.potion_info_empty(); 128]
+    let off: u32 = 0u32
+    while off < 256u32 {
+        let got: u32 = marrow.WorldRead.potion_list(off, mut buf)
+        if got == 0u32 { break }
+        let i: u64 = 0u64
+        while i < got.to_u64() && i < 128u64 {
+            let pi: marrow.PotionInfo = buf[i]
+            if (pi.flags & marrow.POTION_FLAG_HAS_EFFECTS) != 0u32 {
+                if marrow.WorldRead.potion_id(pi.id_hash) is .Some(pid_s) {
+                    if !pid_s.is_empty() {
+                        let is_h: bool = (pi.flags & marrow.POTION_FLAG_HARMFUL) != 0u32
+                            && (pi.flags & marrow.POTION_FLAG_BENEFICIAL) == 0u32
+                        pot_ids.push(move pid_s)
+                        pot_harmful.push(is_h)
+                        pot_rgb.push(pi.color_rgb)
+                    }
+                }
+            }
+            i += 1u64
+        }
+        if got < 128u32 { break }
+        off += got
+    }
+
+    // 2. Append 17 built-in oils + harmful potion oils to `spartanweaponry:basic`.
+    let basic_stacks: Vec<marrow.CreativeTabStack> = Vec.with_capacity<marrow.CreativeTabStack>(64u64)
+    let oi: u64 = 1u64
+    while oi < OIL_POTION.to_u64() {
+        let sp: OilSpec = oil_spec(oi.to_u8())
+        let raw: Vec<u8> = encode_oil_bottle_mcp1(sp.key, "", sp.rgb, false)
+        let mid: u32 = marrow.Ui.component_intern_client(raw.view_of())
+        if mid != META_INVALID {
+            basic_stacks.push(marrow.CreativeTabStack { item_hash: cat.h_weapon_oil, meta_id: mid, flags: 0u32 })
+        }
+        oi += 1u64
+    }
+    let pi_idx: u64 = 0u64
+    while pi_idx < pot_ids.len() && basic_stacks.len() < 1000u64 {
+        if pot_harmful[pi_idx] {
+            let pid_s: str = pot_ids[pi_idx].clone()
+            let rgb: u32 = match potion_oil_from_str(pid_s) {
+                .Some(k) => potion_oil_spec(k).rgb,
+                .None => pot_rgb[pi_idx],
+            }
+            let raw: Vec<u8> = encode_oil_bottle_mcp1("potion", pid_s, rgb, true)
+            let mid: u32 = marrow.Ui.component_intern_client(raw.view_of())
+            if mid != META_INVALID {
+                basic_stacks.push(marrow.CreativeTabStack { item_hash: cat.h_weapon_oil, meta_id: mid, flags: 0u32 })
+            }
+        }
+        pi_idx += 1u64
+    }
+    let ok_basic: bool = if basic_stacks.len() > 0u64 {
+        marrow.Ui.creative_tab_set_stacks(cat.h_tab_basic, 0u64, 0u32, 0u32, basic_stacks.view_of())
+    } else { false }
+
+    // 3. Replace `spartanweaponry:arrows_bolts` with untipped ammo + all tipped potion variants.
+    if pot_ids.len() == 0u64 {
+        return ok_basic
+    }
+    let pot_metas: Vec<u32> = Vec.with_capacity<u32>(pot_ids.len())
+    let k: u64 = 0u64
+    while k < pot_ids.len() {
+        let raw: Vec<u8> = encode_potion_contents_mcp1(pot_ids[k])
+        let mid: u32 = marrow.Ui.component_intern_client(raw.view_of())
+        if mid != META_INVALID {
+            pot_metas.push(mid)
+        }
+        k += 1u64
+    }
+    let ab_stacks: Vec<marrow.CreativeTabStack> = Vec.with_capacity<marrow.CreativeTabStack>(512u64)
+    let am: u64 = 0u64
+    while am < AMMO_COUNT {
+        let sp: AmmoSpec = ammo_spec(am.to_u8())
+        if !sp.tipped {
+            ab_stacks.push(marrow.CreativeTabStack { item_hash: content.id_hash(MOD_ID, sp.path), meta_id: 0u32, flags: 0u32 })
+        }
+        am += 1u64
+    }
+    let am2: u64 = 0u64
+    while am2 < AMMO_COUNT {
+        let sp: AmmoSpec = ammo_spec(am2.to_u8())
+        if sp.tipped {
+            let ih: u64 = content.id_hash(MOD_ID, sp.path)
+            let pm: u64 = 0u64
+            while pm < pot_metas.len() && ab_stacks.len() < 1024u64 {
+                ab_stacks.push(marrow.CreativeTabStack { item_hash: ih, meta_id: pot_metas[pm], flags: 0u32 })
+                pm += 1u64
+            }
+        }
+        am2 += 1u64
+    }
+    let ok_ab: bool = marrow.Ui.creative_tab_set_stacks(
+        cat.h_tab_arrows_bolts, 0u64, 0u32, marrow.CREATIVE_TAB_FLAG_REPLACE, ab_stacks.view_of(),
+    )
+    ok_basic && ok_ab
 }
