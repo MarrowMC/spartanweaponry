@@ -44,7 +44,7 @@ test "test_content_pack_counts" {
     assert view.tab_count[content.TBL_SOUND] == 20u32
     assert view.tab_count[content.TBL_KEYBIND] == 1u32
     assert view.tab_count[content.TBL_ENTITY] == 18u32
-    assert view.skull_count() == 8u32
+    assert view.skull_count() == 10u32
     assert view.smithing_template_count() == 1u32
     assert view.criterion_trigger_count() == 1u32
 }
@@ -373,6 +373,10 @@ test "test_mcp1_encoders_and_spawn_pools" {
         }
         p += 1u8
     }
-    assert head_uses_mskl(0u8) && head_uses_mskl(1u8) && head_uses_mskl(9u8)
-    assert !head_uses_mskl(2u8) && !head_uses_mskl(3u8)
+    let hi: u8 = 0u8
+    while hi < 10u8 {
+        assert head_uses_mskl(hi)
+        hi += 1u8
+    }
+    assert !head_uses_mskl(10u8)
 }

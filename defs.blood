@@ -2,8 +2,7 @@ namespace spartanweaponry
 
 // Declarative `MCNT` v1 + `MEXT` v1 content registration for Spartan Weaponry:
 // - 3 creative tabs (`basic`, `modded`, `arrows_bolts`) linked by `id_hash`
-// - 20 blocks (10 floor + 10 wall mob heads; 8 pairs on `BLOCK_BASE_SKULL`/`WALL_SKULL` + `MSKL`,
-//   2 spider pairs on 3D cuboid models pending `SKULL_PRESET_SPIDER` for UV `(32, 4)`)
+// - 20 blocks (10 floor + 10 wall mob heads, all 10 pairs on `BLOCK_BASE_SKULL`/`WALL_SKULL` + `MSKL`)
 // - 486 items (6 basic, 324 tiered melee, 4 club/cestus, 36 ranged, 72 throwing,
 //   11 arrows, 9 bolts, 8 quivers, 4 quiver parts, 1 dynamite, 1 weapon_oil, 10 heads)
 // - 18 projectile entities (`MENB` v2 + `MPRJ`: 10 canonical upstream IDs + 8 material-textured
@@ -289,6 +288,18 @@ priv fn register_mskl_descriptor(mut b: content.ContentPackBuilder, idx: u8, pat
             "minecraft:textures/entity/enderman/enderman_eyes.png",
             content.SKULL_PRESET_ENDERMAN, content.SKULL_FLAG_OVERLAY_EMISSIVE, 64u16, 32u16, "minecraft:entity.enderman.ambient",
         ),
+        2u8 => content.ContentPackBuilder.set_block_skull(
+            mut b, MOD_ID, path,
+            "minecraft:textures/entity/spider/spider.png",
+            "minecraft:textures/entity/spider/spider_eyes.png",
+            content.SKULL_PRESET_SPIDER, content.SKULL_FLAG_OVERLAY_EMISSIVE, 64u16, 32u16, "minecraft:entity.spider.ambient",
+        ),
+        3u8 => content.ContentPackBuilder.set_block_skull(
+            mut b, MOD_ID, path,
+            "minecraft:textures/entity/spider/cave_spider.png",
+            "minecraft:textures/entity/spider/spider_eyes.png",
+            content.SKULL_PRESET_SPIDER, content.SKULL_FLAG_OVERLAY_EMISSIVE, 64u16, 32u16, "minecraft:entity.spider.ambient",
+        ),
         4u8 => content.ContentPackBuilder.set_block_skull(
             mut b, MOD_ID, path,
             "minecraft:textures/entity/piglin/zombified_piglin.png", "",
@@ -385,62 +396,29 @@ pub fn register_content(mut b: content.ContentPackBuilder) {
     while hi < HEAD_COUNT {
         let hidx: u8 = hi.to_u8()
         let hs: HeadSpec = head_spec(hidx)
-        if head_uses_mskl(hidx) {
-            let sflags: u32 = content.BLK_TICKLESS | content.BLK_NO_SUFFOCATE | content.BLK_NO_REDSTONE_CONDUCT
-            let sbd: content.BlockDef = content.BlockDef {
-                id_hash: 0u64, name_off: 0u32, name_len: 0u32,
-                hardness: 1.0f32, blast_res: 1.0f32, light_level: 0u8,
-                min_tool_tier: 0u8, tool_kind_mask: 0u16,
-                render_layer: content.RENDER_CUTOUT,
-                flags: sflags, state_bits: 0u16,
-                model_id: 0u32, loot_table_id: 0u32, map_color: 0u32,
-            }
-            content.ContentPackBuilder.add_block_with_base(mut b, MOD_ID, hs.path, sbd, content.BlockBase.skull())
-            register_mskl_descriptor(mut b, hidx, hs.path)
-            let fex: content.BlockExtras = content.block_extras_default()
-            fex.push_reaction = content.PUSH_POPPED
-            fex.flags = content.MBLX_PROPAGATES_SKYLIGHT
-            let _ = content.ContentPackBuilder.set_block_extras(mut b, MOD_ID, hs.path, fex)
-
-            let of_id: str = "spartanweaponry:${hs.path}"
-            content.ContentPackBuilder.add_block_with_base(mut b, MOD_ID, hs.wall_path, sbd, content.BlockBase.wall_skull(of_id))
-            let wex: content.BlockExtras = content.block_extras_default()
-            wex.push_reaction = content.PUSH_POPPED
-            wex.flags = content.MBLX_PROPAGATES_SKYLIGHT
-            wex.clone_item_hash = content.id_hash(MOD_ID, hs.path)
-            let _ = content.ContentPackBuilder.set_block_extras(mut b, MOD_ID, hs.wall_path, wex)
-        } else {
-            let bflags: u32 = content.BLK_TICKLESS | content.BLK_SUB_BOX_SHAPE | content.BLK_NO_SUFFOCATE | content.BLK_NO_REDSTONE_CONDUCT
-            let bd: content.BlockDef = content.BlockDef {
-                id_hash: 0u64, name_off: 0u32, name_len: 0u32,
-                hardness: 1.0f32, blast_res: 1.0f32, light_level: 0u8,
-                min_tool_tier: 0u8, tool_kind_mask: 0u16,
-                render_layer: content.RENDER_CUTOUT,
-                flags: bflags, state_bits: content.STATE_FACING,
-                model_id: 0u32, loot_table_id: 0u32, map_color: 0u32,
-            }
-            let floor_box: content.BlockShapeBox = content.BlockShapeBox {
-                min_x: hs.min_xz, min_y: 0u8, min_z: hs.min_xz,
-                max_x: hs.max_xz, max_y: hs.max_y, max_z: hs.max_xz,
-            }
-            content.ContentPackBuilder.add_block_with_shape(mut b, MOD_ID, hs.path, bd, floor_box)
-            let fex: content.BlockExtras = content.block_extras_default()
-            fex.push_reaction = content.PUSH_POPPED
-            fex.flags = content.MBLX_PROPAGATES_SKYLIGHT
-            let _ = content.ContentPackBuilder.set_block_extras(mut b, MOD_ID, hs.path, fex)
-
-            let wall_max_y: u8 = if hs.max_y > 12u8 { 16u8 } else { 4u8 + hs.max_y }
-            let wall_box: content.BlockShapeBox = content.BlockShapeBox {
-                min_x: 4u8, min_y: 4u8, min_z: 8u8,
-                max_x: 12u8, max_y: wall_max_y, max_z: 16u8,
-            }
-            content.ContentPackBuilder.add_block_with_shape(mut b, MOD_ID, hs.wall_path, bd, wall_box)
-            let wex: content.BlockExtras = content.block_extras_default()
-            wex.push_reaction = content.PUSH_POPPED
-            wex.flags = content.MBLX_PROPAGATES_SKYLIGHT
-            wex.clone_item_hash = content.id_hash(MOD_ID, hs.path)
-            let _ = content.ContentPackBuilder.set_block_extras(mut b, MOD_ID, hs.wall_path, wex)
+        let sflags: u32 = content.BLK_TICKLESS | content.BLK_NO_SUFFOCATE | content.BLK_NO_REDSTONE_CONDUCT
+        let sbd: content.BlockDef = content.BlockDef {
+            id_hash: 0u64, name_off: 0u32, name_len: 0u32,
+            hardness: 1.0f32, blast_res: 1.0f32, light_level: 0u8,
+            min_tool_tier: 0u8, tool_kind_mask: 0u16,
+            render_layer: content.RENDER_CUTOUT,
+            flags: sflags, state_bits: 0u16,
+            model_id: 0u32, loot_table_id: 0u32, map_color: 0u32,
         }
+        content.ContentPackBuilder.add_block_with_base(mut b, MOD_ID, hs.path, sbd, content.BlockBase.skull())
+        register_mskl_descriptor(mut b, hidx, hs.path)
+        let fex: content.BlockExtras = content.block_extras_default()
+        fex.push_reaction = content.PUSH_POPPED
+        fex.flags = content.MBLX_PROPAGATES_SKYLIGHT
+        let _ = content.ContentPackBuilder.set_block_extras(mut b, MOD_ID, hs.path, fex)
+
+        let of_id: str = "spartanweaponry:${hs.path}"
+        content.ContentPackBuilder.add_block_with_base(mut b, MOD_ID, hs.wall_path, sbd, content.BlockBase.wall_skull(of_id))
+        let wex: content.BlockExtras = content.block_extras_default()
+        wex.push_reaction = content.PUSH_POPPED
+        wex.flags = content.MBLX_PROPAGATES_SKYLIGHT
+        wex.clone_item_hash = content.id_hash(MOD_ID, hs.path)
+        let _ = content.ContentPackBuilder.set_block_extras(mut b, MOD_ID, hs.wall_path, wex)
         hi += 1u64
     }
 

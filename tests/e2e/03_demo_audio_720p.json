@@ -353,7 +353,7 @@
       "path": "/act",
       "body": {
         "type": "cmd",
-        "text": "/setblock -3 65 2 spartanweaponry:spider_head[facing=north]"
+        "text": "/setblock -3 65 2 spartanweaponry:spider_head[rotation=15]"
       }
     },
     {
@@ -369,7 +369,7 @@
       "path": "/act",
       "body": {
         "type": "cmd",
-        "text": "/setblock -2 65 2 spartanweaponry:cave_spider_head[facing=north]"
+        "text": "/setblock -2 65 2 spartanweaponry:cave_spider_head[rotation=1]"
       }
     },
     {
