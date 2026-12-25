@@ -43,6 +43,9 @@ test "test_content_pack_counts" {
     assert view.tab_count[content.TBL_PARTICLE] == 3u32
     assert view.tab_count[content.TBL_SOUND] == 20u32
     assert view.tab_count[content.TBL_KEYBIND] == 1u32
+    assert view.tab_count[content.TBL_ENTITY] == 18u32
+    assert view.skull_count() == 8u32
+    assert view.smithing_template_count() == 1u32
     assert view.criterion_trigger_count() == 1u32
 }
 
@@ -346,4 +349,30 @@ test "test_hud_alignment_clamped_dual_res" {
 
 test "test_combat_math_zero_alloc" {
     run_combat_math_zero_alloc()
+}
+
+test "test_mcp1_encoders_and_spawn_pools" {
+    let oil_p: Vec<u8> = encode_oil_bottle_mcp1("undead_strong", "", 0xE8D040u32, false)
+    assert oil_p.len() > 12u64
+    let pot_oil_p: Vec<u8> = encode_oil_bottle_mcp1("potion", "minecraft:poison", 0x4E9331u32, true)
+    assert pot_oil_p.len() > oil_p.len()
+    let tip_p: Vec<u8> = encode_potion_contents_mcp1("minecraft:strong_poison")
+    assert tip_p.len() > 12u64
+    let xb_s: str = build_crossbow_patch_snbt_ex(CrossbowMeta { charged: true, bolt_idx: 12u8, bolt_count: 3u8 }, "minecraft:poison")
+    assert xb_s.contains("minecraft:charged_projectiles")
+    assert xb_s.contains("sw_bolt_pot:\"minecraft:poison\"")
+    assert snbt_escape_plain("a\"b\\c") == "a\\\"b\\\\c"
+    let cat: Catalog = build_catalog()
+    let p: u8 = 0u8
+    while p < 5u8 {
+        let r: u64 = 0u64
+        while r < 12u64 {
+            let h: u64 = pick_spawn_weapon_hash(p, r)
+            assert catalog_lookup(cat, h).is_some()
+            r += 1u64
+        }
+        p += 1u8
+    }
+    assert head_uses_mskl(0u8) && head_uses_mskl(1u8) && head_uses_mskl(9u8)
+    assert !head_uses_mskl(2u8) && !head_uses_mskl(3u8)
 }

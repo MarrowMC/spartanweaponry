@@ -285,7 +285,7 @@
       "path": "/act",
       "body": {
         "type": "cmd",
-        "text": "/setblock -5 65 2 spartanweaponry:blaze_head[facing=north]"
+        "text": "/setblock -5 65 2 spartanweaponry:blaze_head[rotation=0]"
       }
     },
     {
@@ -301,7 +301,7 @@
       "path": "/act",
       "body": {
         "type": "cmd",
-        "text": "/setblock -4 65 2 spartanweaponry:enderman_head[facing=north]"
+        "text": "/setblock -4 65 2 spartanweaponry:enderman_head[rotation=0]"
       }
     },
     {
@@ -349,7 +349,7 @@
       "path": "/act",
       "body": {
         "type": "cmd",
-        "text": "/setblock -1 65 2 spartanweaponry:zombified_piglin_head[facing=north]"
+        "text": "/setblock -1 65 2 spartanweaponry:zombified_piglin_head[rotation=0]"
       }
     },
     {
@@ -365,7 +365,7 @@
       "path": "/act",
       "body": {
         "type": "cmd",
-        "text": "/setblock 0 65 2 spartanweaponry:husk_head[facing=north]"
+        "text": "/setblock 0 65 2 spartanweaponry:husk_head[rotation=0]"
       }
     },
     {
@@ -381,7 +381,7 @@
       "path": "/act",
       "body": {
         "type": "cmd",
-        "text": "/setblock 1 65 2 spartanweaponry:stray_skull[facing=north]"
+        "text": "/setblock 1 65 2 spartanweaponry:stray_skull[rotation=0]"
       }
     },
     {
@@ -397,7 +397,7 @@
       "path": "/act",
       "body": {
         "type": "cmd",
-        "text": "/setblock 2 65 2 spartanweaponry:drowned_head[facing=north]"
+        "text": "/setblock 2 65 2 spartanweaponry:drowned_head[rotation=0]"
       }
     },
     {
@@ -413,7 +413,7 @@
       "path": "/act",
       "body": {
         "type": "cmd",
-        "text": "/setblock 3 65 2 spartanweaponry:illager_head[facing=north]"
+        "text": "/setblock 3 65 2 spartanweaponry:illager_head[rotation=0]"
       }
     },
     {
@@ -429,7 +429,7 @@
       "path": "/act",
       "body": {
         "type": "cmd",
-        "text": "/setblock 4 65 2 spartanweaponry:witch_head[facing=north]"
+        "text": "/setblock 4 65 2 spartanweaponry:witch_head[rotation=0]"
       }
     },
     {
@@ -463,7 +463,7 @@
       ],
       "block": "spartanweaponry:blaze_head",
       "props": {
-        "facing": "north"
+        "rotation": 0
       }
     },
     {
@@ -475,7 +475,7 @@
       ],
       "block": "spartanweaponry:witch_head",
       "props": {
-        "facing": "north"
+        "rotation": 0
       }
     },
     {
@@ -1984,6 +1984,13 @@
       "method": "POST",
       "path": "/wait",
       "body": {
+        "ticks": 26
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
         "ticks": 6
       }
     },
@@ -2774,7 +2781,7 @@
       ],
       "block": "spartanweaponry:blaze_head",
       "props": {
-        "facing": "north"
+        "rotation": 0
       }
     },
     {
@@ -2786,7 +2793,7 @@
       ],
       "block": "spartanweaponry:witch_head",
       "props": {
-        "facing": "north"
+        "rotation": 0
       }
     },
     {

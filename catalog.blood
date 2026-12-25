@@ -927,6 +927,114 @@ pub struct Catalog {
     pub h_blk_large_fern: u64
     /// `xxh64("minecraft:nether_wart", 0)`.
     pub h_blk_nether_wart: u64
+    /// `xxh64("spartanweaponry:brew_oil", 0)` (recipe ID and `MCRT` trigger ID).
+    pub h_brew_oil: u64
+    /// `xxh64("spartanweaponry:basic", 0)` creative tab.
+    pub h_tab_basic: u64
+    /// `xxh64("spartanweaponry:arrows_bolts", 0)` creative tab.
+    pub h_tab_arrows_bolts: u64
+    /// `xxh64("spartanweaponry:explosive_arrow", 0)`.
+    pub h_ent_explosive_arrow: u64
+    /// `xxh64("spartanweaponry:spectral_bolt", 0)`.
+    pub h_ent_spectral_bolt: u64
+    /// `xxh64("spartanweaponry:throwing_weapon", 0)`.
+    pub h_ent_throwing_weapon: u64
+    /// `xxh64("spartanweaponry:throwing_knife", 0)`.
+    pub h_ent_throwing_knife: u64
+    /// `xxh64("spartanweaponry:tomahawk", 0)`.
+    pub h_ent_tomahawk: u64
+    /// `xxh64("spartanweaponry:javelin", 0)`.
+    pub h_ent_javelin: u64
+    /// `xxh64("spartanweaponry:boomerang", 0)`.
+    pub h_ent_boomerang: u64
+    /// `xxh64("spartanweaponry:dynamite", 0)`.
+    pub h_ent_dynamite: u64
+    /// `xxh64("minecraft:item", 0)` entity type.
+    pub h_ent_item: u64
+    /// `xxh64("spartanweaponry:thrown_weapon_player", 0)`.
+    pub h_dmg_thrown_player: u64
+    /// `xxh64("minecraft:glowing", 0)`.
+    pub h_eff_glowing: u64
+    /// `xxh64("minecraft:mob_griefing", 0)`.
+    pub h_rule_mob_griefing: u64
+    /// `xxh64("minecraft:piercing", 0)`.
+    pub h_ench_piercing: u64
+    /// `xxh64("minecraft:loyalty", 0)`.
+    pub h_ench_loyalty: u64
+    /// `xxh64("minecraft:sharpness", 0)`.
+    pub h_ench_sharpness: u64
+    /// `xxh64("minecraft:knockback", 0)`.
+    pub h_ench_knockback: u64
+    /// `xxh64("minecraft:fire_aspect", 0)`.
+    pub h_ench_fire_aspect: u64
+    /// `xxh64("spartanweaponry:propel", 0)`.
+    pub h_ench_propel: u64
+    /// `xxh64("spartanweaponry:razors_edge", 0)`.
+    pub h_ench_razors_edge: u64
+    /// `xxh64("spartanweaponry:incendiary", 0)`.
+    pub h_ench_incendiary: u64
+    /// `xxh64("spartanweaponry:lucky_throw", 0)`.
+    pub h_ench_lucky_throw: u64
+    /// `xxh64("spartanweaponry:hydrodynamic", 0)`.
+    pub h_ench_hydrodynamic: u64
+    /// `xxh64("spartanweaponry:collectorang", 0)`.
+    pub h_ench_collectorang: u64
+    /// `xxh64("minecraft:item.crossbow.shoot", 0)`.
+    pub h_snd_xbow_shoot: u64
+    /// `xxh64("minecraft:entity.snowball.throw", 0)`.
+    pub h_snd_snowball_throw: u64
+    /// `xxh64("minecraft:entity.tnt.primed", 0)`.
+    pub h_snd_tnt_primed: u64
+    /// `xxh64("minecraft:entity.item.pickup", 0)`.
+    pub h_snd_item_pickup: u64
+    /// `xxh64("spartanweaponry:boomerang_throw", 0)`.
+    pub h_snd_boom_throw: u64
+    /// `xxh64("spartanweaponry:boomerang_fly", 0)`.
+    pub h_snd_boom_fly: u64
+    /// `xxh64("spartanweaponry:boomerang_bounce", 0)`.
+    pub h_snd_boom_bounce: u64
+    /// `xxh64("spartanweaponry:boomerang_hit_mob", 0)`.
+    pub h_snd_boom_hit_mob: u64
+    /// `xxh64("spartanweaponry:throwing_knife_throw", 0)`.
+    pub h_snd_knife_throw: u64
+    /// `xxh64("spartanweaponry:throwing_knife_hit_mob", 0)`.
+    pub h_snd_knife_hit_mob: u64
+    /// `xxh64("spartanweaponry:tomahawk_throw", 0)`.
+    pub h_snd_toma_throw: u64
+    /// `xxh64("spartanweaponry:tomahawk_hit_mob", 0)`.
+    pub h_snd_toma_hit_mob: u64
+    /// `xxh64("spartanweaponry:javelin_throw", 0)`.
+    pub h_snd_jav_throw: u64
+    /// `xxh64("spartanweaponry:javelin_hit_mob", 0)`.
+    pub h_snd_jav_hit_mob: u64
+    /// `xxh64("spartanweaponry:throwing_weapon_throw", 0)`.
+    pub h_snd_tw_throw: u64
+    /// `xxh64("spartanweaponry:throwing_weapon_hit_mob", 0)`.
+    pub h_snd_tw_hit_mob: u64
+    /// `xxh64("spartanweaponry:throwing_weapon_loyalty_return", 0)`.
+    pub h_snd_loyalty_return: u64
+    /// `xxh64("minecraft:zombie", 0)`.
+    pub h_mob_zombie: u64
+    /// `xxh64("minecraft:husk", 0)`.
+    pub h_mob_husk: u64
+    /// `xxh64("minecraft:zombie_villager", 0)`.
+    pub h_mob_zombie_villager: u64
+    /// `xxh64("minecraft:skeleton", 0)`.
+    pub h_mob_skeleton: u64
+    /// `xxh64("minecraft:stray", 0)`.
+    pub h_mob_stray: u64
+    /// `xxh64("minecraft:bogged", 0)`.
+    pub h_mob_bogged: u64
+    /// `xxh64("minecraft:wither_skeleton", 0)`.
+    pub h_mob_wither_skeleton: u64
+    /// `xxh64("minecraft:piglin", 0)`.
+    pub h_mob_piglin: u64
+    /// `xxh64("minecraft:piglin_brute", 0)`.
+    pub h_mob_piglin_brute: u64
+    /// `xxh64("minecraft:stone_sword", 0)`.
+    pub h_mc_stone_sword: u64
+    /// `xxh64("minecraft:golden_sword", 0)`.
+    pub h_mc_golden_sword: u64
     /// Quiver item hashes (`0..8`).
     pub quiver_hashes: [u64; 8]
     /// Potion-oil `xxh64` hashes (`0..16`).
@@ -1109,6 +1217,60 @@ pub fn build_catalog() -> Catalog {
         h_blk_fern: prim.id_hash_full("minecraft:fern")
         h_blk_large_fern: prim.id_hash_full("minecraft:large_fern")
         h_blk_nether_wart: prim.id_hash_full("minecraft:nether_wart")
+        h_brew_oil: content.id_hash(MOD_ID, "brew_oil")
+        h_tab_basic: content.id_hash(MOD_ID, "basic")
+        h_tab_arrows_bolts: content.id_hash(MOD_ID, "arrows_bolts")
+        h_ent_explosive_arrow: content.id_hash(MOD_ID, "explosive_arrow")
+        h_ent_spectral_bolt: content.id_hash(MOD_ID, "spectral_bolt")
+        h_ent_throwing_weapon: content.id_hash(MOD_ID, "throwing_weapon")
+        h_ent_throwing_knife: content.id_hash(MOD_ID, "throwing_knife")
+        h_ent_tomahawk: content.id_hash(MOD_ID, "tomahawk")
+        h_ent_javelin: content.id_hash(MOD_ID, "javelin")
+        h_ent_boomerang: content.id_hash(MOD_ID, "boomerang")
+        h_ent_dynamite: content.id_hash(MOD_ID, "dynamite")
+        h_ent_item: prim.id_hash_full("minecraft:item")
+        h_dmg_thrown_player: content.id_hash(MOD_ID, "thrown_weapon_player")
+        h_eff_glowing: prim.id_hash_full("minecraft:glowing")
+        h_rule_mob_griefing: prim.id_hash_full("minecraft:mob_griefing")
+        h_ench_piercing: prim.id_hash_full("minecraft:piercing")
+        h_ench_loyalty: prim.id_hash_full("minecraft:loyalty")
+        h_ench_sharpness: prim.id_hash_full("minecraft:sharpness")
+        h_ench_knockback: prim.id_hash_full("minecraft:knockback")
+        h_ench_fire_aspect: prim.id_hash_full("minecraft:fire_aspect")
+        h_ench_propel: content.id_hash(MOD_ID, "propel")
+        h_ench_razors_edge: content.id_hash(MOD_ID, "razors_edge")
+        h_ench_incendiary: content.id_hash(MOD_ID, "incendiary")
+        h_ench_lucky_throw: content.id_hash(MOD_ID, "lucky_throw")
+        h_ench_hydrodynamic: content.id_hash(MOD_ID, "hydrodynamic")
+        h_ench_collectorang: content.id_hash(MOD_ID, "collectorang")
+        h_snd_xbow_shoot: prim.id_hash_full("minecraft:item.crossbow.shoot")
+        h_snd_snowball_throw: prim.id_hash_full("minecraft:entity.snowball.throw")
+        h_snd_tnt_primed: prim.id_hash_full("minecraft:entity.tnt.primed")
+        h_snd_item_pickup: prim.id_hash_full("minecraft:entity.item.pickup")
+        h_snd_boom_throw: content.id_hash(MOD_ID, "boomerang_throw")
+        h_snd_boom_fly: content.id_hash(MOD_ID, "boomerang_fly")
+        h_snd_boom_bounce: content.id_hash(MOD_ID, "boomerang_bounce")
+        h_snd_boom_hit_mob: content.id_hash(MOD_ID, "boomerang_hit_mob")
+        h_snd_knife_throw: content.id_hash(MOD_ID, "throwing_knife_throw")
+        h_snd_knife_hit_mob: content.id_hash(MOD_ID, "throwing_knife_hit_mob")
+        h_snd_toma_throw: content.id_hash(MOD_ID, "tomahawk_throw")
+        h_snd_toma_hit_mob: content.id_hash(MOD_ID, "tomahawk_hit_mob")
+        h_snd_jav_throw: content.id_hash(MOD_ID, "javelin_throw")
+        h_snd_jav_hit_mob: content.id_hash(MOD_ID, "javelin_hit_mob")
+        h_snd_tw_throw: content.id_hash(MOD_ID, "throwing_weapon_throw")
+        h_snd_tw_hit_mob: content.id_hash(MOD_ID, "throwing_weapon_hit_mob")
+        h_snd_loyalty_return: content.id_hash(MOD_ID, "throwing_weapon_loyalty_return")
+        h_mob_zombie: prim.id_hash_full("minecraft:zombie")
+        h_mob_husk: prim.id_hash_full("minecraft:husk")
+        h_mob_zombie_villager: prim.id_hash_full("minecraft:zombie_villager")
+        h_mob_skeleton: prim.id_hash_full("minecraft:skeleton")
+        h_mob_stray: prim.id_hash_full("minecraft:stray")
+        h_mob_bogged: prim.id_hash_full("minecraft:bogged")
+        h_mob_wither_skeleton: prim.id_hash_full("minecraft:wither_skeleton")
+        h_mob_piglin: prim.id_hash_full("minecraft:piglin")
+        h_mob_piglin_brute: prim.id_hash_full("minecraft:piglin_brute")
+        h_mc_stone_sword: prim.id_hash_full("minecraft:stone_sword")
+        h_mc_golden_sword: prim.id_hash_full("minecraft:golden_sword")
         quiver_hashes: qh
         potion_hashes: ph
     }
@@ -1184,4 +1346,41 @@ pub fn catalog_is_ammo_fast(cat: Catalog, item_hash: u64, is_bolt: bool) -> bool
 @budget(max_heap_allocs: 0)
 pub fn catalog_is_vanilla_arrow(cat: Catalog, item_hash: u64) -> bool {
     item_hash == cat.h_mc_arrow || item_hash == cat.h_mc_spectral_arrow || item_hash == cat.h_mc_tipped_arrow
+}
+
+/// Returns `true` when mob head `idx` uses `BLOCK_BASE_SKULL` (`MSKL`).
+/// `spider_head` (`2`) and `cave_spider_head` (`3`) sample vanilla UV `(32, 4)` and stay on
+/// 3D cuboid models until `MSKL` adds `SKULL_PRESET_SPIDER`.
+@budget(max_heap_allocs: 0)
+pub fn head_uses_mskl(idx: u8) -> bool {
+    idx != 2u8 && idx != 3u8
+}
+
+/// Picks a deterministic weapon `item_hash` from the upstream mob-spawn tag pool (`pool`:
+/// `0` zombie, `1` skeleton, `2` wither_skeleton, `3` piglin, `4` piglin_brute).
+pub fn pick_spawn_weapon_hash(pool: u8, roll: u64) -> u64 {
+    let p: str = match pool {
+        0u8 => match roll % 10u64 {
+            0u64 => "iron_dagger", 1u64 => "iron_longsword", 2u64 => "iron_katana",
+            3u64 => "iron_saber", 4u64 => "iron_rapier", 5u64 => "iron_greatsword",
+            6u64 => "iron_battle_hammer", 7u64 => "iron_warhammer", 8u64 => "iron_battleaxe",
+            _ => "iron_flanged_mace",
+        },
+        1u8 => match roll % 3u64 {
+            0u64 => "wooden_longbow", 1u64 => "leather_longbow", _ => "iron_longbow",
+        },
+        2u8 => match roll % 10u64 {
+            0u64 => "stone_dagger", 1u64 => "stone_longsword", 2u64 => "stone_katana",
+            3u64 => "stone_saber", 4u64 => "stone_rapier", 5u64 => "stone_greatsword",
+            6u64 => "stone_battle_hammer", 7u64 => "stone_warhammer", 8u64 => "stone_battleaxe",
+            _ => "stone_flanged_mace",
+        },
+        3u8 => match roll % 9u64 {
+            0u64 => "golden_dagger", 1u64 => "golden_longsword", 2u64 => "golden_katana",
+            3u64 => "golden_saber", 4u64 => "golden_rapier", 5u64 => "golden_greatsword",
+            6u64 => "golden_battle_hammer", 7u64 => "golden_warhammer", _ => "golden_flanged_mace",
+        },
+        _ => if (roll & 1u64) == 0u64 { "golden_halberd" } else { "golden_battleaxe" },
+    }
+    content.id_hash(MOD_ID, p)
 }

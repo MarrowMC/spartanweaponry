@@ -176,14 +176,14 @@ pub fn acc_find_quiver(cat: Catalog, uuid_hi: u64, uuid_lo: u64, want_kind: u8) 
     let req: [u8; 18] = acc_encode_get_equipped(uuid_hi, uuid_lo)
     let buf: Vec<u8> = Vec.filled<u8>(4096u64, 0u8)
     let n: i64 = marrow.Core.service_call(sh, ACC_OP_GET_EQUIPPED, req, mut buf.view_of_mut())
-    if n < 7i64 || n.to_u64() > 4096u64 { return .None }
+    if n < 5i64 || n.to_u64() > 4096u64 { return .None }
     let raw: [u8] = buf.view_of()[0u64..n.to_u64()]
     if raw[0u64] != ACC_API_VERSION || raw[1u64] != ACC_STATUS_OK || raw[2u64] != 3u8 {
         return .None
     }
-    let count: u32 = wire.get_u32_le(raw, 3u64)
-    if count > 128u32 { return .None }
-    let pos: u64 = 7u64
+    let count: u32 = wire.get_u16_le(raw, 3u64).to_u32()
+    if count > 512u32 || count.to_u64() > (raw.len() - 5u64) / 14u64 { return .None }
+    let pos: u64 = 5u64
     let i: u32 = 0u32
     while i < count {
         let .Some(e) = acc_read_entry(raw, mut pos) else { return .None }
