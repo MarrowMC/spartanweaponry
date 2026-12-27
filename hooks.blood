@@ -696,7 +696,10 @@ pub fn on_shutdown() needs { marrow.Core, marrow.Gpu, marrow.Save } {
         sl[0u64].sessions.clear()
         sl[0u64].tracks.clear()
         sl[0u64].rates.clear()
-        let _ = marrow.Gpu.entity_attachments_clear(ai.ENTITY_NULL)
+        // Dedicated servers have no `Gpu` service: calling it there traps and skips the rest.
+        if (marrow.Core.host_caps_mask() & marrow.CALLER_CAP_GPU) != 0u64 {
+            let _ = marrow.Gpu.entity_attachments_clear(ai.ENTITY_NULL)
+        }
         release_state(move lease)
     }
     marrow.state_drop<std.Box<LiveState>>()
