@@ -470,3 +470,29 @@ test "sim_pillar_m_projectiles_pickup_anvil_and_spawn" {
     }
     marrow.sim_close(move sim)
 }
+
+test "sim_shutdown_skips_gpu_on_dedicated_server" {
+    let sim = marrow.sim_new()
+    provide { marrow.SimHost(sim) } {
+        // A marker attachment shows whether `on_shutdown` reached `Gpu.entity_attachments_clear`.
+        std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut s: marrow.SimState| {
+            s.wearables.attachments.insert(7u64, Vec.new<marrow.EntityAttachment>())
+        })
+        on_init()
+        std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut s: marrow.SimState| {
+            s.host_caps_mask = s.host_caps_mask & (std.u64.MAX ^ marrow.CALLER_CAP_GPU)
+        })
+        on_shutdown()
+        assert std.sync.Shared.with_mutex<marrow.SimState, u64>(sim, |mut s: marrow.SimState| -> u64 { s.wearables.attachments.len() }) == 1u64
+        assert marrow.Core.state_handle_get() == 0u64
+
+        // With a client attached, the same hook still clears them.
+        std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut s: marrow.SimState| {
+            s.host_caps_mask = s.host_caps_mask | marrow.CALLER_CAP_GPU
+        })
+        on_init()
+        on_shutdown()
+        assert std.sync.Shared.with_mutex<marrow.SimState, u64>(sim, |mut s: marrow.SimState| -> u64 { s.wearables.attachments.len() }) == 0u64
+    }
+    marrow.sim_close(move sim)
+}
