@@ -457,7 +457,7 @@ test "sim_pillar_m_projectiles_pickup_anvil_and_spawn" {
             left: make_handle(kh, 1u32, kl),
             right: make_handle(kh, 1u32, kr),
             rename_len: 0u16,
-            rename_bytes: [0u8; 128],
+            rename_bytes: [0u8; 256],
         })
 
         // 5. Entity spawn finalize smoke + custom crosshair HUD smoke.
@@ -476,7 +476,9 @@ test "sim_shutdown_skips_gpu_on_dedicated_server" {
     provide { marrow.SimHost(sim) } {
         // A marker attachment shows whether `on_shutdown` reached `Gpu.entity_attachments_clear`.
         std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut s: marrow.SimState| {
-            s.wearables.attachments.insert(7u64, Vec.new<marrow.EntityAttachment>())
+            let marker: [marrow.EntityAttachment; 1] = [marrow.entity_attachment_default()]
+            let slot: u32 = s.active_mod_slot.to_u32()
+            marrow.sim_set_entity_attachments_locked(mut s.wearables, slot, 7u64, marker)
         })
         on_init()
         std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut s: marrow.SimState| {
