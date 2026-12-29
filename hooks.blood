@@ -480,18 +480,26 @@ priv fn flush_session_to_world(mut st: LiveState, sidx: u64, prev_player: [QStac
 priv fn close_quiver_session(mut st: LiveState, player_id: u32, notify_client: bool) needs { marrow.WorldRead, marrow.WorldWrite, marrow.Net } {
     let .Some(sidx) = find_session_idx(st, player_id) else { return }
     let sid: u32 = st.sessions[sidx].session_id
-    let prev_p: [QStack; 37] = st.sessions[sidx].menu.player
-    let overflow: QStack = quiver_refund_carried(mut st.sessions[sidx].menu)
-    let locked: u64 = st.sessions[sidx].menu.locked_player_idx.to_u64()
-    let i: u64 = 0u64
-    while i < 36u64 {
-        if i != locked && st.sessions[sidx].menu.player[i] != prev_p[i] {
-            let _ = marrow.WorldWrite.set_player_slot(player_id, i.to_u16(), qstack_to_handle(st.sessions[sidx].menu.player[i]))
+    if !qstack_is_empty(st.sessions[sidx].menu.carried) {
+        // Refresh from live inventory so refunding never overwrites slots changed while open.
+        let r: u64 = 0u64
+        while r < 36u64 {
+            st.sessions[sidx].menu.player[r] = read_player_qstack(player_id, r.to_u16())
+            r += 1u64
         }
-        i += 1u64
-    }
-    if !qstack_is_empty(overflow) {
-        drop_qstack_at_player(player_id, overflow)
+        let prev_p: [QStack; 37] = st.sessions[sidx].menu.player
+        let overflow: QStack = quiver_refund_carried(mut st.sessions[sidx].menu)
+        let locked: u64 = st.sessions[sidx].menu.locked_player_idx.to_u64()
+        let i: u64 = 0u64
+        while i < 36u64 {
+            if i != locked && st.sessions[sidx].menu.player[i] != prev_p[i] {
+                let _ = marrow.WorldWrite.set_player_slot(player_id, i.to_u16(), qstack_to_handle(st.sessions[sidx].menu.player[i]))
+            }
+            i += 1u64
+        }
+        if !qstack_is_empty(overflow) {
+            drop_qstack_at_player(player_id, overflow)
+        }
     }
     // Swap-remove session.
     let last: u64 = st.sessions.len() - 1u64
