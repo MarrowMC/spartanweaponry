@@ -208,6 +208,124 @@ test "sim_item_action_subevent_guards_and_quiver_c2s_death_refund" {
     marrow.sim_close(move sim)
 }
 
+priv fn sim_count_inv(player_id: u32, item_hash: u64, meta_id: u32) -> i64 needs { marrow.WorldRead } {
+    let total: i64 = 0i64
+    let s: u16 = 0u16
+    while s < 36u16 {
+        let h: marrow.StackHandle = marrow.WorldRead.player_slot_get(player_id, s)
+        if !marrow.stack_handle_is_empty(h) && h.key.bits == item_hash && stack_meta(h) == meta_id {
+            total += h.amount
+        }
+        s += 1u16
+    }
+    total
+}
+
+test "sim_quiver_close_refund_preserves_live_inventory" {
+    let sim = marrow.sim_new()
+    provide { marrow.SimHost(sim) } {
+        on_init()
+        let _ = marrow.sim_add_player(sim, 1u32, 0i32, marrow.Vec3d { x: 0.0f64, y: 64.0f64, z: 0.0f64 })
+        marrow.sim_set_player_vitals(sim, 1u32, .Some(sim_alive_vitals(marrow.GAME_MODE_SURVIVAL)))
+        let ch: u64 = prim.id_hash_full(NET_CHANNEL_NAME)
+        let arrow_h: u64 = prim.id_hash_full("minecraft:arrow")
+        let tipped_h: u64 = prim.id_hash_full("minecraft:tipped_arrow")
+        let diamond_h: u64 = prim.id_hash_full("minecraft:diamond")
+        let _ = marrow.WorldWrite.set_player_slot(1u32, 0u16, sim_stack("spartanweaponry:small_arrow_quiver", 1u32, 0u32))
+
+        // 1. Intervening diamond in vacated slot 1 stays intact; 32 arrows return to a free slot.
+        let _ = marrow.WorldWrite.set_player_slot(1u32, 1u16, sim_stack("minecraft:arrow", 32u32, 0u32))
+        let p_open1: Vec<u8> = encode_c2s(.OpenQuiver)
+        marrow.sim_push_packet(sim, ch, 1u32, p_open1.view_of())
+        let p_pick1: Vec<u8> = encode_c2s(.QuiverClick { session_id: 1u32, area: QAREA_PLAYER, slot: 1u8, kind: .Left })
+        marrow.sim_push_packet(sim, ch, 1u32, p_pick1.view_of())
+        on_net_c2s()
+        assert marrow.stack_handle_is_empty(marrow.WorldRead.player_slot_get(1u32, 1u16))
+
+        let _ = marrow.WorldWrite.set_player_slot(1u32, 1u16, sim_stack("minecraft:diamond", 1u32, 0u32))
+        let s1_before: marrow.StackHandle = marrow.WorldRead.player_slot_get(1u32, 1u16)
+        assert s1_before.key.bits == diamond_h && s1_before.amount == 1i64
+        on_server_tick()
+
+        let p_close1: Vec<u8> = encode_c2s(.CloseQuiver { session_id: 1u32 })
+        marrow.sim_push_packet(sim, ch, 1u32, p_close1.view_of())
+        on_net_c2s()
+
+        let s1_after: marrow.StackHandle = marrow.WorldRead.player_slot_get(1u32, 1u16)
+        assert s1_after.key.bits == diamond_h && s1_after.amount == 1i64
+        let s2_after: marrow.StackHandle = marrow.WorldRead.player_slot_get(1u32, 2u16)
+        assert s2_after.key.bits == arrow_h && s2_after.amount == 32i64
+        assert sim_count_inv(1u32, diamond_h, 0u32) == 1i64
+        assert sim_count_inv(1u32, arrow_h, 0u32) == 32i64
+        assert marrow.sim_dropped_items_ex(sim).len() == 0u64
+
+        // 2. Intervening partial stack merges only on matching meta_id and spills remainder to a free slot.
+        let m_a: u32 = marrow.WorldWrite.component_intern_snbt(0u32, marrow.SNBT_ITEM_COMPONENTS, "{\"minecraft:custom_data\":{sw_test:1}}")
+        let m_b: u32 = marrow.WorldWrite.component_intern_snbt(0u32, marrow.SNBT_ITEM_COMPONENTS, "{\"minecraft:custom_data\":{sw_test:2}}")
+        assert m_a != META_INVALID && m_b != META_INVALID && m_a != m_b
+        let _ = marrow.WorldWrite.set_player_slot(1u32, 1u16, sim_stack("minecraft:tipped_arrow", 32u32, m_a))
+        let _ = marrow.WorldWrite.set_player_slot(1u32, 2u16, marrow.stack_handle_empty())
+
+        let p_open2: Vec<u8> = encode_c2s(.OpenQuiver)
+        marrow.sim_push_packet(sim, ch, 1u32, p_open2.view_of())
+        let p_pick2: Vec<u8> = encode_c2s(.QuiverClick { session_id: 2u32, area: QAREA_PLAYER, slot: 1u8, kind: .Left })
+        marrow.sim_push_packet(sim, ch, 1u32, p_pick2.view_of())
+        on_net_c2s()
+        assert marrow.stack_handle_is_empty(marrow.WorldRead.player_slot_get(1u32, 1u16))
+
+        let _ = marrow.WorldWrite.set_player_slot(1u32, 1u16, sim_stack("minecraft:tipped_arrow", 10u32, m_b))
+        let _ = marrow.WorldWrite.set_player_slot(1u32, 2u16, sim_stack("minecraft:tipped_arrow", 50u32, m_a))
+        on_server_tick()
+
+        let p_close2: Vec<u8> = encode_c2s(.CloseQuiver { session_id: 2u32 })
+        marrow.sim_push_packet(sim, ch, 1u32, p_close2.view_of())
+        on_net_c2s()
+
+        let t1: marrow.StackHandle = marrow.WorldRead.player_slot_get(1u32, 1u16)
+        assert t1.key.bits == tipped_h && stack_meta(t1) == m_b && t1.amount == 10i64
+        let t2: marrow.StackHandle = marrow.WorldRead.player_slot_get(1u32, 2u16)
+        assert t2.key.bits == tipped_h && stack_meta(t2) == m_a && t2.amount == 64i64
+        let t3: marrow.StackHandle = marrow.WorldRead.player_slot_get(1u32, 3u16)
+        assert t3.key.bits == tipped_h && stack_meta(t3) == m_a && t3.amount == 18i64
+        assert sim_count_inv(1u32, tipped_h, m_a) == 82i64
+        assert sim_count_inv(1u32, tipped_h, m_b) == 10i64
+        assert marrow.sim_dropped_items_ex(sim).len() == 0u64
+
+        // 3. Full inventory after intervening pickup drops the overflow stack with meta_id preserved.
+        let _ = marrow.WorldWrite.set_player_slot(1u32, 1u16, sim_stack("minecraft:tipped_arrow", 32u32, m_a))
+        let f: u16 = 2u16
+        while f < 36u16 {
+            let _ = marrow.WorldWrite.set_player_slot(1u32, f, sim_stack("minecraft:diamond", 1u32, 0u32))
+            f += 1u16
+        }
+
+        let p_open3: Vec<u8> = encode_c2s(.OpenQuiver)
+        marrow.sim_push_packet(sim, ch, 1u32, p_open3.view_of())
+        let p_pick3: Vec<u8> = encode_c2s(.QuiverClick { session_id: 3u32, area: QAREA_PLAYER, slot: 1u8, kind: .Left })
+        marrow.sim_push_packet(sim, ch, 1u32, p_pick3.view_of())
+        on_net_c2s()
+        assert marrow.stack_handle_is_empty(marrow.WorldRead.player_slot_get(1u32, 1u16))
+
+        let _ = marrow.WorldWrite.set_player_slot(1u32, 1u16, sim_stack("minecraft:diamond", 1u32, 0u32))
+        on_server_tick()
+
+        let p_close3: Vec<u8> = encode_c2s(.CloseQuiver { session_id: 3u32 })
+        marrow.sim_push_packet(sim, ch, 1u32, p_close3.view_of())
+        on_net_c2s()
+
+        assert sim_count_inv(1u32, diamond_h, 0u32) == 35i64
+        assert sim_count_inv(1u32, tipped_h, m_a) == 0i64
+        let drops: Vec<marrow.SimDroppedItemEx> = marrow.sim_dropped_items_ex(sim)
+        assert drops.len() == 1u64
+        assert drops[0u64].stack.key.bits == tipped_h
+        assert drops[0u64].stack.amount == 32i64
+        assert stack_meta(drops[0u64].stack) == m_a
+
+        on_shutdown()
+    }
+    marrow.sim_close(move sim)
+}
+
 test "sim_loot_modify_chest_and_decapitate_and_parry" {
     let sim = marrow.sim_new()
     provide { marrow.SimHost(sim) } {
