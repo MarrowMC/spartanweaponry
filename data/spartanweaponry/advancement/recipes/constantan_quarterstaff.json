@@ -1,4 +1,10 @@
 {
+  "marrow:conditions": [
+    {
+      "type": "marrow:tag_not_empty",
+      "tag": "c:ingots/constantan"
+    }
+  ],
   "parent": "minecraft:recipes/root",
   "criteria": {
     "has_constantan_ingot": {

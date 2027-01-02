@@ -1,4 +1,10 @@
 {
+  "marrow:conditions": [
+    {
+      "type": "marrow:tag_not_empty",
+      "tag": "spartanweaponry:ingots/aluminum"
+    }
+  ],
   "parent": "minecraft:recipes/root",
   "criteria": {
     "has_aluminum_ingot": {

@@ -1,5 +1,11 @@
 {
   "type": "minecraft:crafting_shaped",
+  "marrow:conditions": [
+    {
+      "type": "marrow:tag_not_empty",
+      "tag": "c:ingots/steel"
+    }
+  ],
   "category": "equipment",
   "group": "spartanweaponry:battle_hammer",
   "key": {
