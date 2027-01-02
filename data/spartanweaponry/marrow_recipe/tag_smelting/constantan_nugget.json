@@ -1,0 +1,90 @@
+{
+  "type": "spartanweaponry:tag_smelting",
+  "duration_ticks": 200,
+  "experience": 0.1,
+  "inputs": [
+    {
+      "count": 1,
+      "alternatives": [
+        {
+          "item": "spartanweaponry:constantan_dagger"
+        },
+        {
+          "item": "spartanweaponry:constantan_parrying_dagger"
+        },
+        {
+          "item": "spartanweaponry:constantan_longsword"
+        },
+        {
+          "item": "spartanweaponry:constantan_katana"
+        },
+        {
+          "item": "spartanweaponry:constantan_saber"
+        },
+        {
+          "item": "spartanweaponry:constantan_rapier"
+        },
+        {
+          "item": "spartanweaponry:constantan_greatsword"
+        },
+        {
+          "item": "spartanweaponry:constantan_battle_hammer"
+        },
+        {
+          "item": "spartanweaponry:constantan_warhammer"
+        },
+        {
+          "item": "spartanweaponry:constantan_spear"
+        },
+        {
+          "item": "spartanweaponry:constantan_halberd"
+        },
+        {
+          "item": "spartanweaponry:constantan_pike"
+        },
+        {
+          "item": "spartanweaponry:constantan_lance"
+        },
+        {
+          "item": "spartanweaponry:constantan_longbow"
+        },
+        {
+          "item": "spartanweaponry:constantan_heavy_crossbow"
+        },
+        {
+          "item": "spartanweaponry:constantan_throwing_knife"
+        },
+        {
+          "item": "spartanweaponry:constantan_tomahawk"
+        },
+        {
+          "item": "spartanweaponry:constantan_javelin"
+        },
+        {
+          "item": "spartanweaponry:constantan_boomerang"
+        },
+        {
+          "item": "spartanweaponry:constantan_battleaxe"
+        },
+        {
+          "item": "spartanweaponry:constantan_flanged_mace"
+        },
+        {
+          "item": "spartanweaponry:constantan_glaive"
+        },
+        {
+          "item": "spartanweaponry:constantan_quarterstaff"
+        },
+        {
+          "item": "spartanweaponry:constantan_scythe"
+        }
+      ]
+    }
+  ],
+  "outputs": [
+    {
+      "tag": "c:nuggets/constantan",
+      "count": 1
+    }
+  ]
+}

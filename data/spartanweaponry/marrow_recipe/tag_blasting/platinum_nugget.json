@@ -1,0 +1,90 @@
+{
+  "type": "spartanweaponry:tag_blasting",
+  "duration_ticks": 100,
+  "experience": 0.1,
+  "inputs": [
+    {
+      "count": 1,
+      "alternatives": [
+        {
+          "item": "spartanweaponry:platinum_dagger"
+        },
+        {
+          "item": "spartanweaponry:platinum_parrying_dagger"
+        },
+        {
+          "item": "spartanweaponry:platinum_longsword"
+        },
+        {
+          "item": "spartanweaponry:platinum_katana"
+        },
+        {
+          "item": "spartanweaponry:platinum_saber"
+        },
+        {
+          "item": "spartanweaponry:platinum_rapier"
+        },
+        {
+          "item": "spartanweaponry:platinum_greatsword"
+        },
+        {
+          "item": "spartanweaponry:platinum_battle_hammer"
+        },
+        {
+          "item": "spartanweaponry:platinum_warhammer"
+        },
+        {
+          "item": "spartanweaponry:platinum_spear"
+        },
+        {
+          "item": "spartanweaponry:platinum_halberd"
+        },
+        {
+          "item": "spartanweaponry:platinum_pike"
+        },
+        {
+          "item": "spartanweaponry:platinum_lance"
+        },
+        {
+          "item": "spartanweaponry:platinum_longbow"
+        },
+        {
+          "item": "spartanweaponry:platinum_heavy_crossbow"
+        },
+        {
+          "item": "spartanweaponry:platinum_throwing_knife"
+        },
+        {
+          "item": "spartanweaponry:platinum_tomahawk"
+        },
+        {
+          "item": "spartanweaponry:platinum_javelin"
+        },
+        {
+          "item": "spartanweaponry:platinum_boomerang"
+        },
+        {
+          "item": "spartanweaponry:platinum_battleaxe"
+        },
+        {
+          "item": "spartanweaponry:platinum_flanged_mace"
+        },
+        {
+          "item": "spartanweaponry:platinum_glaive"
+        },
+        {
+          "item": "spartanweaponry:platinum_quarterstaff"
+        },
+        {
+          "item": "spartanweaponry:platinum_scythe"
+        }
+      ]
+    }
+  ],
+  "outputs": [
+    {
+      "tag": "c:nuggets/platinum",
+      "count": 1
+    }
+  ]
+}

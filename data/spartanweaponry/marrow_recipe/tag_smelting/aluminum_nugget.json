@@ -1,0 +1,90 @@
+{
+  "type": "spartanweaponry:tag_smelting",
+  "duration_ticks": 200,
+  "experience": 0.1,
+  "inputs": [
+    {
+      "count": 1,
+      "alternatives": [
+        {
+          "item": "spartanweaponry:aluminum_dagger"
+        },
+        {
+          "item": "spartanweaponry:aluminum_parrying_dagger"
+        },
+        {
+          "item": "spartanweaponry:aluminum_longsword"
+        },
+        {
+          "item": "spartanweaponry:aluminum_katana"
+        },
+        {
+          "item": "spartanweaponry:aluminum_saber"
+        },
+        {
+          "item": "spartanweaponry:aluminum_rapier"
+        },
+        {
+          "item": "spartanweaponry:aluminum_greatsword"
+        },
+        {
+          "item": "spartanweaponry:aluminum_battle_hammer"
+        },
+        {
+          "item": "spartanweaponry:aluminum_warhammer"
+        },
+        {
+          "item": "spartanweaponry:aluminum_spear"
+        },
+        {
+          "item": "spartanweaponry:aluminum_halberd"
+        },
+        {
+          "item": "spartanweaponry:aluminum_pike"
+        },
+        {
+          "item": "spartanweaponry:aluminum_lance"
+        },
+        {
+          "item": "spartanweaponry:aluminum_longbow"
+        },
+        {
+          "item": "spartanweaponry:aluminum_heavy_crossbow"
+        },
+        {
+          "item": "spartanweaponry:aluminum_throwing_knife"
+        },
+        {
+          "item": "spartanweaponry:aluminum_tomahawk"
+        },
+        {
+          "item": "spartanweaponry:aluminum_javelin"
+        },
+        {
+          "item": "spartanweaponry:aluminum_boomerang"
+        },
+        {
+          "item": "spartanweaponry:aluminum_battleaxe"
+        },
+        {
+          "item": "spartanweaponry:aluminum_flanged_mace"
+        },
+        {
+          "item": "spartanweaponry:aluminum_glaive"
+        },
+        {
+          "item": "spartanweaponry:aluminum_quarterstaff"
+        },
+        {
+          "item": "spartanweaponry:aluminum_scythe"
+        }
+      ]
+    }
+  ],
+  "outputs": [
+    {
+      "tag": "c:nuggets/aluminum",
+      "count": 1
+    }
+  ]
+}

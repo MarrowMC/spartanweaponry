@@ -1,0 +1,11 @@
+{
+  "id": "spartanweaponry:tag_blasting",
+  "title_key": "category.spartanweaponry.tag_blasting",
+  "title": "Weapon Blasting",
+  "icon": "minecraft:blast_furnace",
+  "workstations": [
+    "minecraft:blast_furnace"
+  ],
+  "layout": "processing",
+  "sort_order": 30
+}

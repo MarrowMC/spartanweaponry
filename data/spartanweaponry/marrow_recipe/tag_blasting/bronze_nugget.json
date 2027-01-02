@@ -1,0 +1,90 @@
+{
+  "type": "spartanweaponry:tag_blasting",
+  "duration_ticks": 100,
+  "experience": 0.1,
+  "inputs": [
+    {
+      "count": 1,
+      "alternatives": [
+        {
+          "item": "spartanweaponry:bronze_dagger"
+        },
+        {
+          "item": "spartanweaponry:bronze_parrying_dagger"
+        },
+        {
+          "item": "spartanweaponry:bronze_longsword"
+        },
+        {
+          "item": "spartanweaponry:bronze_katana"
+        },
+        {
+          "item": "spartanweaponry:bronze_saber"
+        },
+        {
+          "item": "spartanweaponry:bronze_rapier"
+        },
+        {
+          "item": "spartanweaponry:bronze_greatsword"
+        },
+        {
+          "item": "spartanweaponry:bronze_battle_hammer"
+        },
+        {
+          "item": "spartanweaponry:bronze_warhammer"
+        },
+        {
+          "item": "spartanweaponry:bronze_spear"
+        },
+        {
+          "item": "spartanweaponry:bronze_halberd"
+        },
+        {
+          "item": "spartanweaponry:bronze_pike"
+        },
+        {
+          "item": "spartanweaponry:bronze_lance"
+        },
+        {
+          "item": "spartanweaponry:bronze_longbow"
+        },
+        {
+          "item": "spartanweaponry:bronze_heavy_crossbow"
+        },
+        {
+          "item": "spartanweaponry:bronze_throwing_knife"
+        },
+        {
+          "item": "spartanweaponry:bronze_tomahawk"
+        },
+        {
+          "item": "spartanweaponry:bronze_javelin"
+        },
+        {
+          "item": "spartanweaponry:bronze_boomerang"
+        },
+        {
+          "item": "spartanweaponry:bronze_battleaxe"
+        },
+        {
+          "item": "spartanweaponry:bronze_flanged_mace"
+        },
+        {
+          "item": "spartanweaponry:bronze_glaive"
+        },
+        {
+          "item": "spartanweaponry:bronze_quarterstaff"
+        },
+        {
+          "item": "spartanweaponry:bronze_scythe"
+        }
+      ]
+    }
+  ],
+  "outputs": [
+    {
+      "tag": "c:nuggets/bronze",
+      "count": 1
+    }
+  ]
+}

@@ -1,0 +1,90 @@
+{
+  "type": "spartanweaponry:tag_smelting",
+  "duration_ticks": 200,
+  "experience": 0.1,
+  "inputs": [
+    {
+      "count": 1,
+      "alternatives": [
+        {
+          "item": "spartanweaponry:invar_dagger"
+        },
+        {
+          "item": "spartanweaponry:invar_parrying_dagger"
+        },
+        {
+          "item": "spartanweaponry:invar_longsword"
+        },
+        {
+          "item": "spartanweaponry:invar_katana"
+        },
+        {
+          "item": "spartanweaponry:invar_saber"
+        },
+        {
+          "item": "spartanweaponry:invar_rapier"
+        },
+        {
+          "item": "spartanweaponry:invar_greatsword"
+        },
+        {
+          "item": "spartanweaponry:invar_battle_hammer"
+        },
+        {
+          "item": "spartanweaponry:invar_warhammer"
+        },
+        {
+          "item": "spartanweaponry:invar_spear"
+        },
+        {
+          "item": "spartanweaponry:invar_halberd"
+        },
+        {
+          "item": "spartanweaponry:invar_pike"
+        },
+        {
+          "item": "spartanweaponry:invar_lance"
+        },
+        {
+          "item": "spartanweaponry:invar_longbow"
+        },
+        {
+          "item": "spartanweaponry:invar_heavy_crossbow"
+        },
+        {
+          "item": "spartanweaponry:invar_throwing_knife"
+        },
+        {
+          "item": "spartanweaponry:invar_tomahawk"
+        },
+        {
+          "item": "spartanweaponry:invar_javelin"
+        },
+        {
+          "item": "spartanweaponry:invar_boomerang"
+        },
+        {
+          "item": "spartanweaponry:invar_battleaxe"
+        },
+        {
+          "item": "spartanweaponry:invar_flanged_mace"
+        },
+        {
+          "item": "spartanweaponry:invar_glaive"
+        },
+        {
+          "item": "spartanweaponry:invar_quarterstaff"
+        },
+        {
+          "item": "spartanweaponry:invar_scythe"
+        }
+      ]
+    }
+  ],
+  "outputs": [
+    {
+      "tag": "c:nuggets/invar",
+      "count": 1
+    }
+  ]
+}

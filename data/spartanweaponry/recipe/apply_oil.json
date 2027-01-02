@@ -1,5 +1,15 @@
 {
   "type": "marrow:custom_crafting",
   "id": "spartanweaponry:apply_oil",
-  "category": "equipment"
+  "category": "equipment",
+  "pattern": [
+    "WO"
+  ],
+  "key": {
+    "W": "#spartanweaponry:oilable_weapons",
+    "O": "spartanweaponry:weapon_oil"
+  },
+  "result": {
+    "id": "spartanweaponry:iron_dagger"
+  }
 }

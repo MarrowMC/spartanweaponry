@@ -1131,5 +1131,8 @@
   "entity.spartanweaponry.copper_bolt": "Copper Bolt",
   "entity.spartanweaponry.diamond_bolt": "Diamond Bolt",
   "entity.spartanweaponry.netherite_bolt": "Netherite Bolt",
-  "entity.spartanweaponry.dynamite": "Dynamite"
+  "entity.spartanweaponry.dynamite": "Dynamite",
+  "category.spartanweaponry.oil_brewing": "Weapon Oil Brewing",
+  "category.spartanweaponry.tag_smelting": "Weapon Smelting",
+  "category.spartanweaponry.tag_blasting": "Weapon Blasting"
 }
