@@ -1,0 +1,90 @@
+{
+  "type": "spartanweaponry:tag_blasting",
+  "duration_ticks": 100,
+  "experience": 0.1,
+  "inputs": [
+    {
+      "count": 1,
+      "alternatives": [
+        {
+          "item": "spartanweaponry:steel_dagger"
+        },
+        {
+          "item": "spartanweaponry:steel_parrying_dagger"
+        },
+        {
+          "item": "spartanweaponry:steel_longsword"
+        },
+        {
+          "item": "spartanweaponry:steel_katana"
+        },
+        {
+          "item": "spartanweaponry:steel_saber"
+        },
+        {
+          "item": "spartanweaponry:steel_rapier"
+        },
+        {
+          "item": "spartanweaponry:steel_greatsword"
+        },
+        {
+          "item": "spartanweaponry:steel_battle_hammer"
+        },
+        {
+          "item": "spartanweaponry:steel_warhammer"
+        },
+        {
+          "item": "spartanweaponry:steel_spear"
+        },
+        {
+          "item": "spartanweaponry:steel_halberd"
+        },
+        {
+          "item": "spartanweaponry:steel_pike"
+        },
+        {
+          "item": "spartanweaponry:steel_lance"
+        },
+        {
+          "item": "spartanweaponry:steel_longbow"
+        },
+        {
+          "item": "spartanweaponry:steel_heavy_crossbow"
+        },
+        {
+          "item": "spartanweaponry:steel_throwing_knife"
+        },
+        {
+          "item": "spartanweaponry:steel_tomahawk"
+        },
+        {
+          "item": "spartanweaponry:steel_javelin"
+        },
+        {
+          "item": "spartanweaponry:steel_boomerang"
+        },
+        {
+          "item": "spartanweaponry:steel_battleaxe"
+        },
+        {
+          "item": "spartanweaponry:steel_flanged_mace"
+        },
+        {
+          "item": "spartanweaponry:steel_glaive"
+        },
+        {
+          "item": "spartanweaponry:steel_quarterstaff"
+        },
+        {
+          "item": "spartanweaponry:steel_scythe"
+        }
+      ]
+    }
+  ],
+  "outputs": [
+    {
+      "tag": "c:nuggets/steel",
+      "count": 1
+    }
+  ]
+}

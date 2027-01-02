@@ -1,0 +1,11 @@
+{
+  "id": "spartanweaponry:oil_brewing",
+  "title_key": "category.spartanweaponry.oil_brewing",
+  "title": "Weapon Oil Brewing",
+  "icon": "spartanweaponry:weapon_oil",
+  "workstations": [
+    "minecraft:brewing_stand"
+  ],
+  "layout": "processing",
+  "sort_order": 10
+}

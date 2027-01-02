@@ -1,0 +1,11 @@
+{
+  "id": "spartanweaponry:tag_smelting",
+  "title_key": "category.spartanweaponry.tag_smelting",
+  "title": "Weapon Smelting",
+  "icon": "minecraft:furnace",
+  "workstations": [
+    "minecraft:furnace"
+  ],
+  "layout": "processing",
+  "sort_order": 20
+}

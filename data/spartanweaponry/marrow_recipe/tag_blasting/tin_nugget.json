@@ -1,0 +1,90 @@
+{
+  "type": "spartanweaponry:tag_blasting",
+  "duration_ticks": 100,
+  "experience": 0.1,
+  "inputs": [
+    {
+      "count": 1,
+      "alternatives": [
+        {
+          "item": "spartanweaponry:tin_dagger"
+        },
+        {
+          "item": "spartanweaponry:tin_parrying_dagger"
+        },
+        {
+          "item": "spartanweaponry:tin_longsword"
+        },
+        {
+          "item": "spartanweaponry:tin_katana"
+        },
+        {
+          "item": "spartanweaponry:tin_saber"
+        },
+        {
+          "item": "spartanweaponry:tin_rapier"
+        },
+        {
+          "item": "spartanweaponry:tin_greatsword"
+        },
+        {
+          "item": "spartanweaponry:tin_battle_hammer"
+        },
+        {
+          "item": "spartanweaponry:tin_warhammer"
+        },
+        {
+          "item": "spartanweaponry:tin_spear"
+        },
+        {
+          "item": "spartanweaponry:tin_halberd"
+        },
+        {
+          "item": "spartanweaponry:tin_pike"
+        },
+        {
+          "item": "spartanweaponry:tin_lance"
+        },
+        {
+          "item": "spartanweaponry:tin_longbow"
+        },
+        {
+          "item": "spartanweaponry:tin_heavy_crossbow"
+        },
+        {
+          "item": "spartanweaponry:tin_throwing_knife"
+        },
+        {
+          "item": "spartanweaponry:tin_tomahawk"
+        },
+        {
+          "item": "spartanweaponry:tin_javelin"
+        },
+        {
+          "item": "spartanweaponry:tin_boomerang"
+        },
+        {
+          "item": "spartanweaponry:tin_battleaxe"
+        },
+        {
+          "item": "spartanweaponry:tin_flanged_mace"
+        },
+        {
+          "item": "spartanweaponry:tin_glaive"
+        },
+        {
+          "item": "spartanweaponry:tin_quarterstaff"
+        },
+        {
+          "item": "spartanweaponry:tin_scythe"
+        }
+      ]
+    }
+  ],
+  "outputs": [
+    {
+      "tag": "c:nuggets/tin",
+      "count": 1
+    }
+  ]
+}

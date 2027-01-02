@@ -1,0 +1,90 @@
+{
+  "type": "spartanweaponry:tag_blasting",
+  "duration_ticks": 100,
+  "experience": 0.1,
+  "inputs": [
+    {
+      "count": 1,
+      "alternatives": [
+        {
+          "item": "spartanweaponry:nickel_dagger"
+        },
+        {
+          "item": "spartanweaponry:nickel_parrying_dagger"
+        },
+        {
+          "item": "spartanweaponry:nickel_longsword"
+        },
+        {
+          "item": "spartanweaponry:nickel_katana"
+        },
+        {
+          "item": "spartanweaponry:nickel_saber"
+        },
+        {
+          "item": "spartanweaponry:nickel_rapier"
+        },
+        {
+          "item": "spartanweaponry:nickel_greatsword"
+        },
+        {
+          "item": "spartanweaponry:nickel_battle_hammer"
+        },
+        {
+          "item": "spartanweaponry:nickel_warhammer"
+        },
+        {
+          "item": "spartanweaponry:nickel_spear"
+        },
+        {
+          "item": "spartanweaponry:nickel_halberd"
+        },
+        {
+          "item": "spartanweaponry:nickel_pike"
+        },
+        {
+          "item": "spartanweaponry:nickel_lance"
+        },
+        {
+          "item": "spartanweaponry:nickel_longbow"
+        },
+        {
+          "item": "spartanweaponry:nickel_heavy_crossbow"
+        },
+        {
+          "item": "spartanweaponry:nickel_throwing_knife"
+        },
+        {
+          "item": "spartanweaponry:nickel_tomahawk"
+        },
+        {
+          "item": "spartanweaponry:nickel_javelin"
+        },
+        {
+          "item": "spartanweaponry:nickel_boomerang"
+        },
+        {
+          "item": "spartanweaponry:nickel_battleaxe"
+        },
+        {
+          "item": "spartanweaponry:nickel_flanged_mace"
+        },
+        {
+          "item": "spartanweaponry:nickel_glaive"
+        },
+        {
+          "item": "spartanweaponry:nickel_quarterstaff"
+        },
+        {
+          "item": "spartanweaponry:nickel_scythe"
+        }
+      ]
+    }
+  ],
+  "outputs": [
+    {
+      "tag": "c:nuggets/nickel",
+      "count": 1
+    }
+  ]
+}

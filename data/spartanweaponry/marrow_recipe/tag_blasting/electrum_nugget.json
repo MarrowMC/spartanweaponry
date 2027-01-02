@@ -1,0 +1,90 @@
+{
+  "type": "spartanweaponry:tag_blasting",
+  "duration_ticks": 100,
+  "experience": 0.1,
+  "inputs": [
+    {
+      "count": 1,
+      "alternatives": [
+        {
+          "item": "spartanweaponry:electrum_dagger"
+        },
+        {
+          "item": "spartanweaponry:electrum_parrying_dagger"
+        },
+        {
+          "item": "spartanweaponry:electrum_longsword"
+        },
+        {
+          "item": "spartanweaponry:electrum_katana"
+        },
+        {
+          "item": "spartanweaponry:electrum_saber"
+        },
+        {
+          "item": "spartanweaponry:electrum_rapier"
+        },
+        {
+          "item": "spartanweaponry:electrum_greatsword"
+        },
+        {
+          "item": "spartanweaponry:electrum_battle_hammer"
+        },
+        {
+          "item": "spartanweaponry:electrum_warhammer"
+        },
+        {
+          "item": "spartanweaponry:electrum_spear"
+        },
+        {
+          "item": "spartanweaponry:electrum_halberd"
+        },
+        {
+          "item": "spartanweaponry:electrum_pike"
+        },
+        {
+          "item": "spartanweaponry:electrum_lance"
+        },
+        {
+          "item": "spartanweaponry:electrum_longbow"
+        },
+        {
+          "item": "spartanweaponry:electrum_heavy_crossbow"
+        },
+        {
+          "item": "spartanweaponry:electrum_throwing_knife"
+        },
+        {
+          "item": "spartanweaponry:electrum_tomahawk"
+        },
+        {
+          "item": "spartanweaponry:electrum_javelin"
+        },
+        {
+          "item": "spartanweaponry:electrum_boomerang"
+        },
+        {
+          "item": "spartanweaponry:electrum_battleaxe"
+        },
+        {
+          "item": "spartanweaponry:electrum_flanged_mace"
+        },
+        {
+          "item": "spartanweaponry:electrum_glaive"
+        },
+        {
+          "item": "spartanweaponry:electrum_quarterstaff"
+        },
+        {
+          "item": "spartanweaponry:electrum_scythe"
+        }
+      ]
+    }
+  ],
+  "outputs": [
+    {
+      "tag": "c:nuggets/electrum",
+      "count": 1
+    }
+  ]
+}

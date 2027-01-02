@@ -1,0 +1,40 @@
+{
+  "type": "spartanweaponry:oil_brewing",
+  "duration_ticks": 400,
+  "inputs": [
+    {
+      "item": "spartanweaponry:weapon_oil",
+      "count": 1,
+      "components": {
+        "minecraft:custom_data": {
+          "sw_oil": "wither"
+        },
+        "minecraft:custom_model_data": {
+          "colors": [
+            -12574688
+          ]
+        }
+      }
+    },
+    {
+      "item": "minecraft:bone",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "spartanweaponry:weapon_oil",
+      "count": 1,
+      "components": {
+        "minecraft:custom_data": {
+          "sw_oil": "wither_long"
+        },
+        "minecraft:custom_model_data": {
+          "colors": [
+            -12574688
+          ]
+        }
+      }
+    }
+  ]
+}

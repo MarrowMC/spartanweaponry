@@ -1,0 +1,40 @@
+{
+  "type": "spartanweaponry:oil_brewing",
+  "duration_ticks": 400,
+  "inputs": [
+    {
+      "item": "spartanweaponry:weapon_oil",
+      "count": 1,
+      "components": {
+        "minecraft:custom_data": {
+          "sw_oil": "arthropod_strong"
+        },
+        "minecraft:custom_model_data": {
+          "colors": [
+            -8372224
+          ]
+        }
+      }
+    },
+    {
+      "item": "minecraft:fermented_spider_eye",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "spartanweaponry:weapon_oil",
+      "count": 1,
+      "components": {
+        "minecraft:custom_data": {
+          "sw_oil": "creeper_strong"
+        },
+        "minecraft:custom_model_data": {
+          "colors": [
+            -8372096
+          ]
+        }
+      }
+    }
+  ]
+}

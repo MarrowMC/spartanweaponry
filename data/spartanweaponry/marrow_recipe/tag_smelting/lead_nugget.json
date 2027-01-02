@@ -1,0 +1,90 @@
+{
+  "type": "spartanweaponry:tag_smelting",
+  "duration_ticks": 200,
+  "experience": 0.1,
+  "inputs": [
+    {
+      "count": 1,
+      "alternatives": [
+        {
+          "item": "spartanweaponry:lead_dagger"
+        },
+        {
+          "item": "spartanweaponry:lead_parrying_dagger"
+        },
+        {
+          "item": "spartanweaponry:lead_longsword"
+        },
+        {
+          "item": "spartanweaponry:lead_katana"
+        },
+        {
+          "item": "spartanweaponry:lead_saber"
+        },
+        {
+          "item": "spartanweaponry:lead_rapier"
+        },
+        {
+          "item": "spartanweaponry:lead_greatsword"
+        },
+        {
+          "item": "spartanweaponry:lead_battle_hammer"
+        },
+        {
+          "item": "spartanweaponry:lead_warhammer"
+        },
+        {
+          "item": "spartanweaponry:lead_spear"
+        },
+        {
+          "item": "spartanweaponry:lead_halberd"
+        },
+        {
+          "item": "spartanweaponry:lead_pike"
+        },
+        {
+          "item": "spartanweaponry:lead_lance"
+        },
+        {
+          "item": "spartanweaponry:lead_longbow"
+        },
+        {
+          "item": "spartanweaponry:lead_heavy_crossbow"
+        },
+        {
+          "item": "spartanweaponry:lead_throwing_knife"
+        },
+        {
+          "item": "spartanweaponry:lead_tomahawk"
+        },
+        {
+          "item": "spartanweaponry:lead_javelin"
+        },
+        {
+          "item": "spartanweaponry:lead_boomerang"
+        },
+        {
+          "item": "spartanweaponry:lead_battleaxe"
+        },
+        {
+          "item": "spartanweaponry:lead_flanged_mace"
+        },
+        {
+          "item": "spartanweaponry:lead_glaive"
+        },
+        {
+          "item": "spartanweaponry:lead_quarterstaff"
+        },
+        {
+          "item": "spartanweaponry:lead_scythe"
+        }
+      ]
+    }
+  ],
+  "outputs": [
+    {
+      "tag": "c:nuggets/lead",
+      "count": 1
+    }
+  ]
+}
